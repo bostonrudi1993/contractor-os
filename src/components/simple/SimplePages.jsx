@@ -11,12 +11,12 @@ import { STANDBY, drives, withHelp } from "../../routeDay.js";
 import routePages from "./RoutePages.jsx";
 
 // The simple version of the app: five pages and one Add button, made for a phone.
-// Used by Lowe's / Home Depot, FedEx Ground and Amazon contractors. What only the last two have is in RoutePages.jsx.
+// Used by Lowe's / Home Depot, FedEx Ground, Amazon and USPS contractors. What only the last three have is in RoutePages.jsx and TripPages.jsx.
 // It reads and writes the same data as the older pages, so nothing has to be typed in twice.
 // The older pages are still there, under More.
 
 // Each page and the older page it belongs with. The plan and role rules are written for the older names.
-export const SIMPLE_PAGES = { dashboard: "dashboard", people: "drivers", trucks: "fleet", money: "finance", damages: "claims", check: "settlement", score: "scorecard", more: "dashboard" };
+export const SIMPLE_PAGES = { dashboard: "dashboard", people: "drivers", trucks: "fleet", money: "finance", damages: "claims", check: "settlement", score: "scorecard", late: "dispatch", more: "dashboard" };
 const TABS = [["dashboard", "Today", "today"], ["people", "People", "people"], ["trucks", "Trucks", "trucks"], ["money", "Money", "money"], ["more", "More", "more"]];
 const MORE = [
   ["Work", [["damages", "Damages", "Broken items, photos and who pays"], ["dispatch", "Run history", "Past runs and the delivery checklist"], ["routes", "Routes", "Pay, stops and profit for each route"], ["stopprofit", "Profit per day", "What a day of stops earned"], ["contracts", "Contracts", "Renewal dates and terms"], ["contacts", "Phone book", "Stores, shops, insurance"]]],
@@ -34,7 +34,12 @@ const MORE_AMAZON = MORE_FEDEX.map(([title, list]) => [title, title === "Work" ?
   ["check", "Amazon pay check", "What Amazon should pay against what it paid"], ["score", "Scorecard", "Each driver’s numbers and who to talk to"],
   ...list.slice(1).map((x) => (x[0] === "routes" ? ["routes", "Routes", "Profit and missing packages"] : x[0] === "contacts" ? ["contacts", "Phone book", "Station, shops, insurance"] : x)),
 ] : list.map((x) => (x[0] === "fleet" ? ["fleet", "Van logs", x[2]] : x))]);
-export const SIMPLE_NAMES = Object.fromEntries([["scorecard", "Scorecard"], ...[...MORE, ...MORE_FEDEX].flatMap(([, l]) => l.map(([id, name]) => [id, name]))]);
+// USPS runs timed trips. Shifts and stop profit don't exist for it.
+const MORE_USPS = MORE_FEDEX.map(([title, list]) => [title, title === "Work" ? [
+  ["check", "USPS pay check", "Contract pay and extra trips owed"], ["late", "Late trips", "Reasons, late slips and answers to USPS"], ["scorecard", "Scorecard", "Weekly numbers for your company"],
+  ...list.slice(1).filter(([id]) => id !== "driverschedule" && id !== "stopprofit").map((x) => (x[0] === "routes" ? ["routes", "Routes", "Profit and older trip sheets"] : x[0] === "contracts" ? ["contracts", "Contracts and bids", "Renewal dates and routes you bid on"] : x[0] === "contacts" ? ["contacts", "Phone book", "Post offices, shops, insurance"] : x)),
+] : list]);
+export const SIMPLE_NAMES = Object.fromEntries([["scorecard", "Scorecard"], ...[...MORE, ...MORE_USPS, ...MORE_FEDEX].flatMap(([, l]) => l.map(([id, name]) => [id, name]))]);
 
 const TRUCK_PAPERS = [["insuranceExpiry", "Insurance"], ["registration", "Registration"], ["dotInspection", "Inspection"], ["ifta", "Fuel tax (IFTA)"], ["irp", "Plates (IRP)"]];
 const PERSON_PAPERS = [["cdlExpiry", "License"], ["medCardExpiry", "Medical card"], ["mvrDue", "Driving record check"], ["drugTest", "Drug test"], ["annualReview", "Yearly review"]];
@@ -57,7 +62,7 @@ const due = (d) => {
   return { text: `Good until ${fmt(d, { month: "short", day: "numeric", year: "numeric" })}`, tone: "dim" };
 };
 const isHelper = (p) => !drives(p);
-const jobOf = (p) => (["Helper", "Dispatcher", STANDBY].includes(p.job) ? p.job : "Driver");
+const jobOf = (p) => (["Helper", "Dispatcher", "Backup driver", STANDBY].includes(p.job) ? p.job : "Driver");
 const isOpen = (c) => !["Resolved", "Denied"].includes(c.claimStatus);
 const claimCost = (c) => (c.claimAmount !== "" && c.claimAmount != null ? amount(c.claimAmount) : c.estimatedValue !== "" && c.estimatedValue != null ? amount(c.estimatedValue) : null);
 
@@ -75,7 +80,7 @@ const shrink = (file) => new Promise((ok, no) => {
 
 export default function SimplePages(p) {
   const { screen, subScreen, go, locked, children, compliance, drivers, maintenance, fuelLog, odometer, expenses, revenue, dispatches, paySheet, payroll, damageClaims, invoices, contracts, filings, documents, settings, isOwner, currentTier } = p;
-  const az = p.segment === "amazon", fx = p.segment === "fedex", rt = fx || az; // rt: works by routes, not by crews on trucks
+  const az = p.segment === "amazon", fx = p.segment === "fedex", us = p.segment === "usps", rt = fx || az || us; // rt: works by routes or trips, not by crews on trucks
   const vans = (text) => (az ? text.replace(/truck/g, "van").replace(/Truck/g, "Van") : text);
   const byStops = paysByStop(p.segment);
   const hasDamages = !rt && !locked("damages");
@@ -139,7 +144,7 @@ export default function SimplePages(p) {
 
   const owesOf = (id) => paySheet.filter((r) => r.type === "debt" && eq(r.driverId, id)).map((debt) => ({ debt, left: leftOn(paySheet, debt) })).filter((x) => x.left > 0);
   const papersFor = (d) => papersOf(d, compliance.drivers) || {};
-  const personPapers = (d) => { const c = papersFor(d); return PERSON_PAPERS.filter(([k], i) => i === 0 || (i === 1 && !isHelper(d)) || c[k]).map(([k, label]) => ({ k, label, date: c[k] || "" })); };
+  const personPapers = (d) => { const c = papersFor(d); return [...PERSON_PAPERS.slice(0, 2), ...(us ? [["badgeExpiry", "Postal badge"]] : []), ...PERSON_PAPERS.slice(2)].filter(([k], i) => i === 0 || (i === 1 && !isHelper(d)) || k === "badgeExpiry" || c[k]).map(([k, label]) => ({ k, label, date: c[k] || "" })); };
   const truckPapers = (t) => TRUCK_PAPERS.filter(([k], i) => i < 3 || t[k]).map(([k, label]) => ({ k, label, date: t[k] || "" }));
   const service = (t) => {
     const now = truckMiles(t, logs), at = nextService(t, maintenance), left = now != null && at ? at - now : null;
@@ -409,7 +414,7 @@ export default function SimplePages(p) {
   const More = () => (
     <>
       <h1>More</h1>
-      <div className="grid">{(az ? MORE_AMAZON : fx ? MORE_FEDEX : MORE).map(([title, list]) => (
+      <div className="grid">{(us ? MORE_USPS : az ? MORE_AMAZON : fx ? MORE_FEDEX : MORE).map(([title, list]) => (
         <section className="stack" key={title}><h2>{title}</h2><ul className="li">{list.filter(([id]) => !p.hidden(id)).map(([id, name, text]) => (
           <li key={id}><button className="chev" onClick={() => (locked(id) ? p.onLocked(id) : go(id))}><span style={{ flex: 1 }}><strong>{name}</strong><span className="dim">{locked(id) ? "Not in your plan yet" : text}</span></span></button></li>
         ))}</ul></section>
@@ -431,7 +436,7 @@ export default function SimplePages(p) {
     const own = rt && special.form();
     if (own) return own;
     if (o.form === "add") return (
-      <Sheet title="What do you want to add?" onClose={close}><div className="pick">{[...(rt ? [["route", "Route", "route", "dispatch"]] : []), ["fuel", "Fuel", "fuel"], ["repair", "Repair", "repair"], ["damage", "Damage", "damage", "damages"], ["advance", "Advance", "advance", "payroll"], ["in", "Money in", "in"], ["out", "Other cost", "out"]].filter(([form, , , page]) => (form === "damage" ? hasDamages : !page || !locked(page))).map(([form, text, icon]) => <button key={form} type="button" onClick={() => setOpen({ form })}><Icon name={icon} />{text}</button>)}</div></Sheet>
+      <Sheet title="What do you want to add?" onClose={close}><div className="pick">{[...(rt ? [us ? ["extra", "Extra trip", "route", "dispatch"] : ["route", "Route", "route", "dispatch"]] : []), ["fuel", "Fuel", "fuel"], ["repair", "Repair", "repair"], ["damage", "Damage", "damage", "damages"], ["advance", "Advance", "advance", "payroll"], ["in", "Money in", "in"], ["out", "Other cost", "out"]].filter(([form, , , page]) => (form === "damage" ? hasDamages : !page || !locked(page))).map(([form, text, icon]) => <button key={form} type="button" onClick={() => setOpen({ form })}><Icon name={icon} />{text}</button>)}</div></Sheet>
     );
     if (o.form === "crew") {
       const t = truckBy(o.id); if (!t) return missing;
@@ -534,7 +539,7 @@ export default function SimplePages(p) {
     }, "Miles saved")} /> : missing; }
     if (o.form === "person") {
       const d = o.id != null ? person(o.id) : null; if (o.id != null && !d) return missing;
-      return <PersonForm az={az} byStops={byStops} d={d} name={o.name} payText={payText} onClose={close} onSave={(own) => {
+      return <PersonForm az={az} us={us} byStops={byStops} d={d} name={o.name} payText={payText} onClose={close} onSave={(own) => {
         if (drivers.some((x) => !eq(x.id, d?.id) && x.name.trim().toLowerCase() === own.name.toLowerCase())) return "Someone already has this name. Add a last name or an initial.";
         if (d) change({ drivers: (x) => x.map((y) => (y.id === d.id ? { ...y, ...own } : y)), ...(papersOf(d, compliance.drivers) && { compliance: (c) => setPapers(c, { ...d, name: own.name }, {}) }) }, "Saved");
         else change({ drivers: (x) => [...x, { id: newId(), route: "", ytdPay: "", hireDate: "", status: "active", incidents: [], scores: [], ...own }].filter((y, i, all) => all.findIndex((z) => z.name === y.name && z.id === y.id) === i) }, `${own.name} added`);
@@ -629,13 +634,14 @@ export default function SimplePages(p) {
     return null;
   };
 
-  const special = rt && routePages({ p, D, today, drivers, working, trucks, eq, names, near, fmt, go, locked, open, setOpen, close, say, change, changeRuns, doneText, newId, dayBar, Attention, Locked, addTruck, paidOnStops });
+  const special = rt && routePages({ p, D, today, drivers, working, trucks, eq, names, near, fmt, go, locked, open, setOpen, close, say, change, changeRuns, doneText, newId, dayBar, Attention, Locked, addTruck, paidOnStops, Photo, shrink });
   const page = SIMPLE_PAGES[screen];
-  const tab = screen === "check" ? "money" : screen === "damages" || screen === "score" || !page ? "more" : screen;
+  const tab = screen === "check" ? "money" : screen === "damages" || screen === "score" || screen === "late" || !page ? "more" : screen;
   const body = () => {
     if (screen === "dashboard") return rt ? special.Today() : Today();
     if (screen === "check") return rt ? special.Check() : Money();
     if (screen === "score" && az) return special.Score();
+    if (screen === "late" && us) return special.Late();
     if (screen === "people") { const d = subScreen && person(subScreen); return d ? Person({ d }) : People(); }
     if (screen === "trucks") { const t = subScreen && trucks.find((x) => eq(x.id, subScreen)); return t ? Truck({ t }) : Trucks(); }
     if (screen === "money") return Money();
@@ -645,7 +651,7 @@ export default function SimplePages(p) {
   // Pages and panels are called as functions, not used as components: they are re-created on every
   // render, and as components React would rebuild them (and drop what was typed) each time.
   return (
-    <div className={`sx-shell ${fx ? "sx-fedex" : az ? "sx-amazon" : ""}`}>
+    <div className={`sx-shell ${fx ? "sx-fedex" : az ? "sx-amazon" : us ? "sx-usps" : ""}`}>
       {page && !locked(screen) ? <main className="sx sx-page">{body()}</main> : (
         <>
           <div className="sx"><div className="sx-back"><button onClick={() => go("more")}>‹ More</button><strong>{SIMPLE_NAMES[screen] || ""}</strong></div></div>
@@ -665,7 +671,7 @@ export default function SimplePages(p) {
   );
 }
 
-function PersonForm({ az, byStops, d, name, payText, onSave, onClose, children }) {
+function PersonForm({ az, us, byStops, d, name, payText, onSave, onClose, children }) {
   const known = !d || d.payType === "per_day" || (byStops && d.payType === "per_stop");
   const plan = known && d ? planOf(d, byStops) : { kind: "day" };
   const was = d && !known ? "keep" : plan.kind;
@@ -684,7 +690,7 @@ function PersonForm({ az, byStops, d, name, payText, onSave, onClose, children }
       return onSave({ ...own, payType: pay === "stop" ? "per_stop" : "per_day", payRate: String(n), ...more });
     }}>
       <Text name="name" label="Name" maxLength={60} value={d?.name || name} />
-      <Choice name="job" label="Job" value={[d ? jobOf(d) : "Driver"]} options={(az ? ["Driver", STANDBY, "Dispatcher"].concat(d && jobOf(d) === "Helper" ? "Helper" : []) : ["Driver", "Helper"]).map((j) => [j, j])} />
+      <Choice name="job" label="Job" value={[d ? jobOf(d) : "Driver"]} options={(az ? ["Driver", STANDBY, "Dispatcher"].concat(d && jobOf(d) === "Helper" ? "Helper" : []) : us ? ["Driver", "Backup driver"].concat(d && jobOf(d) === "Helper" ? "Helper" : []) : ["Driver", "Helper"]).map((j) => [j, j])} />
       {(byStops || !known) && <Choice name="pay" label="Paid" value={[was]} onPick={setPay} options={[...(known ? [] : [["keep", payText(d)]]), ["day", "By the day"], ...(byStops ? [["stop", "By the stop"], ["extra", "Day plus extra stops"]] : [])]} />}
       {pay !== "keep" && <Num key={pay} name="rate" label={pay === "stop" ? "Pay for each stop" : "Pay for a day"} value={d && (pay === was || (pay !== "stop" && was !== "stop" && was !== "keep")) ? d.payRate : ""} />}
       {pay === "extra" && <div className="acts"><Num name="after" label="Stops the day covers" value={plan.after ?? ""} /><Num name="extra" label="Each stop after" value={plan.extra ?? ""} /></div>}

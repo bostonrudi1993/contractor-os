@@ -5,6 +5,7 @@
 .sx{--card:#1b1b1a;--line:#383734;--ink:#f1ede2;--dim:#b3aea2;--acc:#f59e0b;--warn:#f59e0b;--ok:#4ade80;--bad:#ff8a80;--bar:#262521;color:var(--ink);font:16px/1.4 Barlow,system-ui,sans-serif}
 .sx-fedex .sx{--acc:#a9a4ff}
 .sx-amazon .sx{--acc:#fb923c}
+.sx-usps .sx{--acc:#7db4ff}
 .sx *{min-width:0}
 .sx h1,.sx h2,.sx h3,.sx .num{font-family:"Barlow Condensed","Arial Narrow",sans-serif;margin:0;line-height:1.1}
 .sx h1{font-size:34px;font-weight:800;overflow-wrap:anywhere}.sx h2{font-size:24px;font-weight:700}.sx h3{font-size:22px;font-weight:700;overflow-wrap:anywhere}
