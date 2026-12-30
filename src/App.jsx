@@ -945,9 +945,9 @@ function ContractorOS() {
   },[dbLoaded]);
 
   const seg = segment ? SEGMENTS[segment] : null;
-  // Lowe's / Home Depot and FedEx Ground contractors get the simple pages. The other business types keep the older ones.
-  const simple = segment === "lastmile" || segment === "fedex";
-  const accent = segment === "lastmile" ? "#f59e0b" : segment === "fedex" ? "#a9a4ff" : seg?.color || "#f59e0b";
+  // Lowe's / Home Depot, FedEx Ground and Amazon contractors get the simple pages. The other business types keep the older ones.
+  const simple = ["lastmile", "fedex", "amazon"].includes(segment);
+  const accent = segment === "lastmile" ? "#f59e0b" : segment === "fedex" ? "#a9a4ff" : segment === "amazon" ? "#fb923c" : seg?.color || "#f59e0b";
   const S = mkStyles(accent);
 
   // ── AI — throws on error so callers get the actual Anthropic error message ──
