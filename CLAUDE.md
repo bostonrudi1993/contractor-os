@@ -104,6 +104,13 @@ const SEGMENTS = { otr, fedex, amazon, lastmile, usps }
 
 Every segment object has a `features` map (e.g., `loadAnalysis`, `routeProfit`, `brokerScorecard`) that gates which screens appear. A single Clerk organization picks one segment via Settings.
 
+### Simple pages (last-mile only)
+
+The `lastmile` segment (Lowe's/Home Depot) gets its own menu: Today, People, Trucks, Money, More, plus one Add button. They live in `src/components/simple/`. `App.jsx` picks them with `const simple = segment === "lastmile"`; every other segment keeps `Nav` and `TopBar`. Older screens still open from More. `SIMPLE_PAGES` maps each new page to the older screen whose role and plan rules it follows.
+
+- `src/crew.js` holds the rules. A crew is one `cos_dispatches` row per person per day (`crew-<date>-<driverId>`). Marking a truck Done adds that day to the pay sheet for people paid by the day. Undoing it removes only unpaid days it added itself.
+- `simple.css` is the one exception to inline styles. Every rule is scoped under an `sx` class so it can't affect other screens.
+
 ### Data layer
 
 The browser never talks to Supabase directly. `makeDb(orgId, authedFetch)` in `src/supabase.js` calls `/api/data`, which checks the Clerk login and company membership, then uses the service-role key. Reads throw when they fail; never replace that with a blank fallback, because the blank would be saved over real data. The Supabase table is `cos_data` with columns `user_id` (actually org ID), `data_key`, `data_value`. The `KEYS` object in `src/config/keys.js` lists every valid key. `supabase/lock-down.sql` blocks the public key from these tables.
@@ -129,6 +136,6 @@ Prompts defined in App.jsx:
 - `AuthGate` is the exported root component — handles loading, sign-in, sign-up, org setup, then renders `ContractorOS`
 - Screen components live in `src/components/screens/` as separate files
 - Use `src/dates.js` for days (`isoDate()` for today, `daysUntil`, `daysSince`). `toISOString()` gives the London date, which is tomorrow in a US evening
-- All styles are inline (`style={{...}}`); there are no CSS files
+- All styles are inline (`style={{...}}`), except `src/components/simple/simple.css`
 - `callAI(system, content, json)` throws on error — all callers use try/catch
 - Vercel cron triggers `api/sendreminder.js` for scheduled compliance email alerts
