@@ -25,7 +25,6 @@ import EditModal from "./components/shared/EditModal.jsx";
 import Nav, { NAV_LABELS as navLabels } from "./components/shared/Nav.jsx";
 import TopBar from "./components/shared/TopBar.jsx";
 import SegmentSelector from "./components/shared/SegmentSelector.jsx";
-import OnboardingBanner from "./components/shared/OnboardingBanner.jsx";
 import StatCard from "./components/shared/StatCard.jsx";
 import ExpiryBadge from "./components/shared/ExpiryBadge.jsx";
 
@@ -471,7 +470,6 @@ function ContractorOS() {
   const [drivers, setDrivers] = useState([]);
 
   const [segment, setSegment] = useState(() => { try { return localStorage.getItem("cos_segment_locked") || null; } catch { return null; } });
-  const [onboardStep, setOnboardStep] = useState(0);
   const [onboardDismissed, setOnboardDismissed] = useState(() => { try { return localStorage.getItem("cos_onboard_done") === "1"; } catch { return false; } });
 
   // ── Phone walkthrough ── Shown once per person, so "seen" is saved on their login and not on
@@ -481,7 +479,6 @@ function ContractorOS() {
   const setTour = (open, seen = true) => {
     setTourOpen(open);
     if(open || !seen) return;
-    setOnboardStep(s => s === 1 ? 2 : s); // set-up step 1 explains the same menu
     if(user && !user.unsafeMetadata?.phoneTourSeen){
       user.update({ unsafeMetadata: { ...user.unsafeMetadata, phoneTourSeen: isoDate() } })
         .catch(err => console.warn("Could not save that the walkthrough was seen:", err));
@@ -1440,7 +1437,6 @@ function ContractorOS() {
       <SegmentSelector onSelect={(id) => {
         setSegment(id);
         localStorage.setItem("cos_segment_locked", id);
-        if(!onboardDismissed) setOnboardStep(1);
         setScreen("dashboard");
       }}/>
     );
@@ -1760,14 +1756,8 @@ function ContractorOS() {
 
       <EditModal modal={modal} editForm={editForm} setEditForm={setEditForm} saveEdit={saveEdit} closeModal={closeModal} accent={accent} S={S} MODAL_CONFIGS={MODAL_CONFIGS}/>
 
-      {!(simple && tour) && <OnboardingBanner
-        onboardStep={onboardStep} setOnboardStep={setOnboardStep}
-        onboardDismissed={onboardDismissed} setOnboardDismissed={setOnboardDismissed}
-        accent={accent} S={S} onNav={handleNav} setNavOpen={setNavOpen} simple={simple}
-      />}
-
       {simple ? (
-        <SimplePages {...screenProps} tour={tour} setTour={setTour} readLoad={readLoad} go={(id,sub=null)=>{handleNav(id,sub);window.scrollTo(0,0);}}
+        <SimplePages {...screenProps} tour={tour} setTour={setTour} setupHidden={onboardDismissed} hideSetup={()=>{setOnboardDismissed(true);try{localStorage.setItem("cos_onboard_done","1");}catch{}}} readLoad={readLoad} go={(id,sub=null)=>{handleNav(id,sub);window.scrollTo(0,0);}}
           locked={(id)=>!canAccessScreenForRole(id)} onLocked={(id)=>showLocked(SIMPLE_PAGES[id]||id)}
           hidden={(id)=>!canAccessScreenForRole(id) && canAccessScreen(SIMPLE_PAGES[id]||id)}
           onSwitchType={isOwner?switchType:null}>{oldPage}</SimplePages>

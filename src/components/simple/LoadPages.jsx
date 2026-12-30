@@ -96,7 +96,7 @@ function PaidForm({ bill, broker, today, onSave, onClose }) {
 }
 
 export default function loadPages(x) {
-  const { p, today, drivers, working, trucks, eq, near, fmt, go, locked, open, setOpen, close, say, change, newId, Attention, Locked, addTruck, Photo, shrink } = x;
+  const { p, today, drivers, working, trucks, eq, near, fmt, go, locked, open, setOpen, close, say, change, newId, Setup, mustSetup, Attention, Locked, Photo, shrink } = x;
   const { dispatches, invoices, revenue, expenses, brokers, settings, setSettings, filings } = p;
   const rules = rulesOf(settings), loads = loadsIn(dispatches);
   const bill = (l) => billOf(l, invoices, revenue), step = (l) => stepOf(l, bill(l));
@@ -156,11 +156,11 @@ export default function loadPages(x) {
         <h1>Today</h1>
         <div className="two">
           <section className="stack">
+            {Setup()}
             {locked("loads") ? Locked({ what: "Loads", id: "loads" }) : <>
-              {!trucks.length && <div className="card"><strong>Start with your truck</strong><p className="dim">Add it once. Its miles, papers and costs are kept together.</p><button onClick={addTruck}>Add a truck</button></div>}
-              {!list.length && <div className="card"><strong>No load booked</strong><p className="dim">Check what a load leaves you before you take it. Booking it saves the rest.</p></div>}
+              {!mustSetup && !list.length && <div className="card"><strong>No load booked</strong><p className="dim">Check what a load leaves you before you take it. Booking it saves the rest.</p></div>}
               <div className="grid">{list.map(Card)}</div>
-              <div className="wrap"><button className={now.length ? "" : "main"} onClick={() => go("calc")}>Check a load before you take it</button><button onClick={() => setOpen({ form: "load" })}>Book a load</button></div>
+              <div className="wrap"><button className={now.length || mustSetup ? "" : "main"} onClick={() => go("calc")}>Check a load before you take it</button><button onClick={() => setOpen({ form: "load" })}>Book a load</button></div>
               {next.length > 0 && <><h2>Next loads</h2>{Rows({ list: next })}</>}
             </>}
           </section>
