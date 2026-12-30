@@ -118,6 +118,9 @@ const SUB_PAGES = {
 const ANALYZE_PROMPT = `You are a freight rate analyst for OTR owner-operators. Respond ONLY with this JSON (no markdown):
 {"grossRate":0,"grossRPM":0,"fuelCost":0,"deadheadCost":0,"truckCost":0,"netRevenue":0,"netRPM":0,"grade":"A","verdict":"TAKE IT","verdictColor":"green","summary":"...","strengths":["..."],"concerns":["..."],"marketContext":"...","counterOffer":{"suggestedRate":0,"script":"..."}}`;
 
+const LOAD_PROMPT = `Extract load details from a freight broker's message. Today is TODAY. Use null for anything the message does not say; never guess. Respond ONLY with JSON (no markdown):
+{"origin":"City, ST","destination":"City, ST","miles":null,"offeredRate":null,"deadheadMiles":null,"extraStops":null,"commodity":null,"pickupDate":"YYYY-MM-DD","pickupTime":"HH:MM","deliveryDate":"YYYY-MM-DD","deliveryTime":"HH:MM","brokerName":null,"brokerPhone":null,"reference":null}
+miles, offeredRate, deadheadMiles and extraStops are plain numbers. offeredRate is the total for the load, not the rate per mile. extraStops does not count the pickup or the final delivery. Times use 24 hours.`;
 const PARSE_PROMPT = `Extract load details from pasted text. Respond ONLY with JSON (no markdown):
 {"origin":"City, ST","destination":"City, ST","miles":null,"offeredRate":null,"commodity":"Unknown","pickupDate":"Unknown","brokerName":"Unknown","deadheadMiles":null}`;
 
@@ -945,8 +948,8 @@ function ContractorOS() {
   },[dbLoaded]);
 
   const seg = segment ? SEGMENTS[segment] : null;
-  // Lowe's / Home Depot, FedEx Ground, Amazon and USPS contractors get the simple pages. Owner-operators keep the older ones.
-  const simple = ["lastmile", "fedex", "amazon", "usps"].includes(segment);
+  // Every contractor type gets the simple pages. The older menu only shows if a new type is added without them.
+  const simple = ["lastmile", "fedex", "amazon", "usps", "otr"].includes(segment);
   const accent = segment === "lastmile" ? "#f59e0b" : segment === "fedex" ? "#a9a4ff" : segment === "amazon" ? "#fb923c" : segment === "usps" ? "#7db4ff" : seg?.color || "#f59e0b";
   const S = mkStyles(accent);
 
@@ -966,6 +969,9 @@ function ContractorOS() {
     const trimmed = text.replace(/```json\n?|```/g,"").trim();
     try { return JSON.parse(trimmed); } catch { return null; }
   };
+
+  // Reads a pasted broker message for the Check a load page.
+  const readLoad = (text) => callAI(LOAD_PROMPT.replace("TODAY", isoDate()), text);
 
   const analyzeLoad = async () => {
     if(!loadForm.origin||!loadForm.destination||!loadForm.offeredRate) return;
@@ -1733,7 +1739,7 @@ function ContractorOS() {
       />
 
       {simple ? (
-        <SimplePages {...screenProps} go={(id,sub=null)=>{handleNav(id,sub);window.scrollTo(0,0);}}
+        <SimplePages {...screenProps} readLoad={readLoad} go={(id,sub=null)=>{handleNav(id,sub);window.scrollTo(0,0);}}
           locked={(id)=>!canAccessScreenForRole(id)} onLocked={(id)=>showLocked(SIMPLE_PAGES[id]||id)}
           hidden={(id)=>!canAccessScreenForRole(id) && canAccessScreen(SIMPLE_PAGES[id]||id)}
           onSwitchType={isOwner?switchType:null}>{oldPage}</SimplePages>

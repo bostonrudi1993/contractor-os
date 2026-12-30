@@ -87,7 +87,7 @@ export default function Payroll(p) {
   } = p;
   const [year, setYear] = useState(thisYear());
   // Delivery contractors usually pay by the day, so they start on the pay sheet.
-  const payrollSub = chosenTab || (["lastmile","fedex","amazon","usps"].includes(segment) ? "sheet" : "runs");
+  const payrollSub = chosenTab || (["lastmile","fedex","amazon","usps","otr"].includes(segment) ? "sheet" : "runs");
   return (()=>{
         const calcRunPay=(driver,form)=>{const rate=parseFloat(driver.payRate||0);let gross=0,breakdown="";switch(driver.payType){case"per_mile":gross=rate*parseFloat(form.miles||0);breakdown=`${form.miles} mi × $${rate}/mi`;break;case"hourly":gross=rate*parseFloat(form.hours||0);breakdown=`${form.hours} hrs × $${rate}/hr`;break;case"percentage":gross=(rate/100)*parseFloat(form.loadRevenue||0);breakdown=`${rate}% of $${form.loadRevenue}`;break;case"salary":gross=rate/52;breakdown=`$${rate}/yr ÷ 52 weeks`;break;case"per_stop":gross=rate*parseFloat(form.stops||0);breakdown=`${form.stops} stops × $${rate}/stop`;break;case"per_day":gross=rate*parseFloat(form.days||0);breakdown=`${form.days} days × $${rate}/day`;break;default:gross=parseFloat(form.manualAmount||0);breakdown="Manual entry";}if(String(form.manualAmount??"").trim()!==""){gross=parseFloat(form.manualAmount)||0;breakdown="Manual amount";}return{gross:parseFloat(gross.toFixed(2)),breakdown};};
         const totalUnpaid=payroll.filter(r=>r.status==="unpaid").reduce((s,r)=>s+r.gross,0);

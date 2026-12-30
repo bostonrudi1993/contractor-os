@@ -6,6 +6,7 @@
 .sx-fedex .sx{--acc:#a9a4ff}
 .sx-amazon .sx{--acc:#fb923c}
 .sx-usps .sx{--acc:#7db4ff}
+.sx pre{margin:0;background:#111;border-radius:8px;padding:12px;font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
 .sx *{min-width:0}
 .sx h1,.sx h2,.sx h3,.sx .num{font-family:"Barlow Condensed","Arial Narrow",sans-serif;margin:0;line-height:1.1}
 .sx h1{font-size:34px;font-weight:800;overflow-wrap:anywhere}.sx h2{font-size:24px;font-weight:700}.sx h3{font-size:22px;font-weight:700;overflow-wrap:anywhere}

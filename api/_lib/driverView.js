@@ -19,6 +19,8 @@ module.exports.driverView = function driverView(all, driverId) {
   };
   own("cos_drivers", "id");
   own("cos_dispatches", "driverId");
+  // A load also holds the broker's rate and the bill, which are the owner's business.
+  if (out.cos_dispatches) out.cos_dispatches = out.cos_dispatches.map(({ rate, free, waitRate, stopPay, waitPay, other, extra, invoiceId, ...run }) => run);
   own("cos_payroll", "driverId");
   own("cos_hos_log", "driverId");
 
