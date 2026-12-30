@@ -134,7 +134,7 @@ export default function Dispatch(p) {
                   </div>
                   {/* ── D14: LastMile dispatch enhancements ── */}
                   {segment==="lastmile"&&(()=>{
-                    const drv=drivers.find(x=>x.id===d.driverId);
+                    const drv=drivers.find(x=>String(x.id)===String(d.driverId));
                     const dailyRate=drv?.payType==="per_day"?parseFloat(drv.payRate||0):null;
                     const gasCost=fuelLog.filter(f=>f.date===d.date&&f.truckName===d.vehicleName).reduce((s,f)=>s+parseFloat(f.totalCost||0),0);
                     const wg=whiteGloveLog.find(w=>w.dispatchId===d.id);

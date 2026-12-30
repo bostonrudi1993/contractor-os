@@ -230,7 +230,7 @@ export default function Drivers(p) {
                             <div style={{fontSize:10,color:"#f59e0b",letterSpacing:"0.15em",textTransform:"uppercase",marginBottom:12}}>Editing Incident</div>
                             <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:12}}>
                               <div><label style={S.label}>Driver</label>
-                                <select value={editIncidentForm.driverId||""} onChange={e=>setEditIncidentForm(p=>({...p,driverId:e.target.value,driverName:drivers.find(d=>d.id===e.target.value)?.name||p.driverName}))} style={S.input}>
+                                <select value={editIncidentForm.driverId||""} onChange={e=>setEditIncidentForm(p=>({...p,driverId:e.target.value,driverName:drivers.find(d=>String(d.id)===e.target.value)?.name||p.driverName}))} style={S.input}>
                                   <option value="">Unknown</option>
                                   {drivers.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}
                                 </select>
@@ -417,7 +417,7 @@ export default function Drivers(p) {
                     <input type="checkbox" checked={coachingForm.followUpComplete} onChange={e=>setCoachingForm(p=>({...p,followUpComplete:e.target.checked}))}/> Follow-up Complete
                   </label>
                   <button className="hov" onClick={()=>{
-                    const drv=drivers.find(d=>d.id===coachingForm.driverId);
+                    const drv=drivers.find(d=>String(d.id)===String(coachingForm.driverId));
                     setCoachingLog(p=>[{id:Date.now(),driverName:drv?.name||"",...coachingForm},...p]);
                     setCoachingForm({date:"",driverId:"",issueType:"Harsh Braking",description:"",actionTaken:"",followUpDate:"",followUpComplete:false,outcome:""});
                     setShowCoachingAdd(false);

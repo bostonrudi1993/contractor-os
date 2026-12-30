@@ -108,9 +108,11 @@ Every segment object has a `features` map (e.g., `loadAnalysis`, `routeProfit`, 
 
 The browser never talks to Supabase directly. `makeDb(orgId, authedFetch)` in `src/supabase.js` calls `/api/data`, which checks the Clerk login and company membership, then uses the service-role key. Reads throw when they fail; never replace that with a blank fallback, because the blank would be saved over real data. The Supabase table is `cos_data` with columns `user_id` (actually org ID), `data_key`, `data_value`. The `KEYS` object in `src/config/keys.js` lists every valid key. `supabase/lock-down.sql` blocks the public key from these tables.
 
+Every save says which version it started from. If someone else saved first, the server answers 409 and `src/supabase.js` combines both with `src/merge.js`. To add a new kind of data, add it to `KEYS`, the loader in `useSupabase.js`, and `savedState` and `savedSetters` in `App.jsx`; saving, backup and restore then include it. Uploaded files are stored one per row under `cos_file_<id>`, never inside `cos_documents`.
+
 ### Authentication
 
-Clerk handles sign-in/sign-up and multi-org. Every user must belong to a Clerk organization. Role system: owner (OWNER_EMAILS bypass or org:admin), manager (default), driver (publicMetadata.role === "driver").
+Clerk handles sign-in/sign-up and multi-org. Every user must belong to a Clerk organization. Roles: owner (org:admin), manager (membership `publicMetadata.role === "manager"`), and driver (everyone else, so a new invite starts with the least access). The owner sets roles in Users, through `api/team.js`. The server enforces them (`accessFor` in `api/_lib/clerkAuth.js`); keep the copy in `App.jsx` in step. Drivers only get `DriverHome.jsx`, and only the data `api/_lib/driverView.js` lets through.
 
 ### AI features
 

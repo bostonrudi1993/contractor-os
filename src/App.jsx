@@ -1,6 +1,9 @@
 import { useState, useEffect, useRef } from "react";
 import React from "react";
-import { makeDb } from "./supabase.js";
+import { makeDb, makeSync } from "./supabase.js";
+import { isLinkedExpense, debtCoverage, lastMonthKeys } from "./money.js";
+import { readSheets, readItems, toCategory, toAmount, toDate } from "./importSheet.js";
+import DriverHome from "./components/screens/DriverHome.jsx";
 import {
   useUser, useAuth, useOrganization, useOrganizationList, useClerk,
   SignIn, SignUp, OrganizationProfile, CreateOrganization,
@@ -74,7 +77,7 @@ const TIERS = {
     screens: [
       "dashboard","compliance","fleet","finance","documents","fmcsa","settings","data",
       "drivers","payroll","dispatch","invoices","contacts","routes","contracts",
-      "scorecard","stopprofit","settlement","driverschedule","claims","reports","brokers"
+      "scorecard","stopprofit","settlement","driverschedule","claims","reports","brokers","users"
     ],
   },
   enterprise: {
@@ -85,8 +88,8 @@ const TIERS = {
     screens: [
       "dashboard","compliance","fleet","finance","documents","fmcsa","settings","data",
       "drivers","payroll","dispatch","invoices","contacts","routes","contracts",
-      "scorecard","stopprofit","settlement","driverschedule","claims","reports","brokers",
-      "lender","users","analyze","deadmiles","boards"
+      "scorecard","stopprofit","settlement","driverschedule","claims","reports","brokers","users",
+      "lender","analyze","deadmiles","boards"
     ],
   },
 };
@@ -432,7 +435,17 @@ function ContractorOS() {
       headers: {"Content-Type":"application/json", ...(options.headers||{}), Authorization:`Bearer ${token}`},
     });
   };
-  const db = makeDb(organization.id, authedFetch);
+  const syncRef = useRef(null);
+  if(!syncRef.current) syncRef.current = makeSync();
+  const db = makeDb(organization.id, authedFetch, syncRef.current);
+
+  // ── Role ── The server enforces this too (accessFor in api/_lib/clerkAuth.js): keep in step.
+  // Anyone the owner has not made a manager is a driver, so a new invite starts with the least access.
+  const OWNER_EMAILS = ["bostonrudi1993@gmail.com"];
+  const isOwner = OWNER_EMAILS.includes(user?.emailAddresses?.[0]?.emailAddress || "");
+  const userRole = membership?.role === "org:admin" ? "owner"
+    : membership?.publicMetadata?.role === "manager" ? "manager" : "driver";
+  const isStaff = userRole !== "driver";
 
   // ── State (compliance & drivers MUST come before Day3/7 email effect) ──
   const [compliance, setCompliance] = useState({trucks:[],drivers:[]});
@@ -495,8 +508,6 @@ function ContractorOS() {
   const [currentUser, setCurrentUser] = useState({id:"owner",name:"Owner",role:"owner",pin:""});
   const [showAddUser, setShowAddUser] = useState(false);
   const [userForm, setUserForm] = useState({name:"",role:"driver",pin:"",driverId:""});
-  const [pinEntry, setPinEntry] = useState(null);
-  const [switchingUser, setSwitchingUser] = useState(false);
   const [trendsView, setTrendsView] = useState("monthly");
   const [selectedRoute, setSelectedRoute] = useState("all");
   const [routeForm, setRouteForm] = useState({name:"",stops:"",miles:"",rate:"",stopRate:"",ratePerMile:"",driverPay:"",otherCosts:"",frequency:"Daily",vehicle:"",notes:""});
@@ -581,7 +592,7 @@ function ContractorOS() {
   const [upgradeLoading, setUpgradeLoading] = useState(false);
   const [upgradeError, setUpgradeError] = useState("");
   const [scorecardWeek, setScorecardWeek] = useState(() => new Date().toISOString().slice(0,10));
-  const [scorecardData, setScorecardData] = useState(() => { try { return JSON.parse(localStorage.getItem("cos_scorecard")||"[]"); } catch { return []; } });
+  const [scorecardData, setScorecardData] = useState([]);
   const [bugForm, setBugForm] = useState({subject:"",description:"",email:""});
   const [incidentFollowUpId, setIncidentFollowUpId] = useState(null);
   const [validationMsg, setValidationMsg] = useState("");
@@ -681,11 +692,10 @@ function ContractorOS() {
   // ── Persist segment & settings locally ──
   useEffect(()=>{if(segment)stor.set(KEYS.segment,segment);},[segment]);
   useEffect(()=>{stor.set(KEYS.settings,settings);},[settings]);
-  useEffect(()=>{try{localStorage.setItem("cos_scorecard",JSON.stringify(scorecardData));}catch{}},[scorecardData]);
 
   // ── Health Score History (once per day) ──
   useEffect(()=>{
-    if(!dbLoaded) return;
+    if(!dbLoaded || !isStaff) return;
     const key="cos_health_last_saved";
     const todayStr=new Date().toISOString().slice(0,10);
     if(localStorage.getItem(key)===todayStr) return;
@@ -828,7 +838,7 @@ function ContractorOS() {
 
   // ── Capture the signed-in user's email as ownerEmail (read by the Python Autopilot agents) ──
   useEffect(()=>{
-    if(!dbLoaded || !settingsLoaded) return;
+    if(!dbLoaded || !settingsLoaded || userRole!=="owner") return;
     const email = user?.emailAddresses?.[0]?.emailAddress;
     if(email && !settings.ownerEmail){
       setSettings(prev=>({...prev, ownerEmail: email}));
@@ -842,11 +852,10 @@ function ContractorOS() {
   // deliberately NOT taken from this device: Stripe/webhook own it, so we keep whatever is
   // already in Supabase, and never invent a paid tier for an org that doesn't have one.
   useEffect(()=>{
-    if(!dbLoaded || !settingsLoaded) return;
+    if(!dbLoaded || !settingsLoaded || !isStaff) return;
     const t = setTimeout(async ()=>{
       try {
-        // Strict: if the current plan can't be read, skip this save instead of overwriting it.
-        const remote = await db.getStrict(KEYS.settings, null);
+        const remote = db.base(KEYS.settings);
         const payload = {...settings};
         if(remote?.subscriptionTier){
           payload.subscriptionTier = remote.subscriptionTier;
@@ -854,7 +863,8 @@ function ContractorOS() {
         } else {
           delete payload.subscriptionTier;
         }
-        await db.set(KEYS.settings, payload);
+        db.setLocal(KEYS.settings, payload);
+        await db.save(KEYS.settings);
       } catch(err){
         console.error("Settings save failed:", err);
       }
@@ -883,28 +893,63 @@ function ContractorOS() {
     setStopProfitLog, setSettlementLog, setScheduleData, setCoachingLog, setAppearanceLog,
     setDnrLog, setTripSheets, setVanInspectionLog, setBidTracker, setDeadMilesLog, setLoadHistory,
     setWhiteGloveLog, setCalloutLog, setDamageClaims, setFuelCardImports,
-    setAssetsList, setDebtList, setPayablesList, setHealthScoreHistory, setDbLoaded, setLoadError,
+    setAssetsList, setDebtList, setPayablesList, setHealthScoreHistory, setScorecardData, setDbLoaded, setLoadError,
   });
 
-  useDataSaver(db, dbLoaded, {
+  const savedState = {
     compliance, vehicles, drivers, maintenance, expenses, revenue, routes, contracts,
     incidents, brokers, loads, users, currentUser, notifications, filings, payroll,
     fuelLog, invoices, odometer, tires, documents, dispatches, contacts, hosLog,
     stopProfitLog, settlementLog, scheduleData, coachingLog, appearanceLog, dnrLog,
     tripSheets, vanInspectionLog, bidTracker, deadMilesLog, loadHistory, whiteGloveLog,
     calloutLog, damageClaims, fuelCardImports,
-    assetsList, debtList, payablesList, healthScoreHistory,
-  });
+    assetsList, debtList, payablesList, healthScoreHistory, scorecardData,
+  };
+  useDataSaver(db, dbLoaded && isStaff, savedState);
+
+  // The matching setters, by the same names. Used by restore, and to show other people's changes.
+  const savedSetters = {
+    compliance:setCompliance, vehicles:setVehicles, drivers:setDrivers, maintenance:setMaintenance,
+    expenses:setExpenses, revenue:setRevenue, routes:setRoutes, contracts:setContracts,
+    incidents:setIncidents, brokers:setBrokers, loads:setLoads, users:setUsers, currentUser:setCurrentUser,
+    notifications:setNotifications, filings:setFilings, payroll:setPayroll, fuelLog:setFuelLog,
+    invoices:setInvoices, odometer:setOdometer, tires:setTires, documents:setDocuments,
+    dispatches:setDispatches, contacts:setContacts, hosLog:setHosLog, stopProfitLog:setStopProfitLog,
+    settlementLog:setSettlementLog, scheduleData:setScheduleData, coachingLog:setCoachingLog,
+    appearanceLog:setAppearanceLog, dnrLog:setDnrLog, tripSheets:setTripSheets,
+    vanInspectionLog:setVanInspectionLog, bidTracker:setBidTracker, deadMilesLog:setDeadMilesLog,
+    loadHistory:setLoadHistory, whiteGloveLog:setWhiteGloveLog, calloutLog:setCalloutLog,
+    damageClaims:setDamageClaims, fuelCardImports:setFuelCardImports, assetsList:setAssetsList,
+    debtList:setDebtList, payablesList:setPayablesList, healthScoreHistory:setHealthScoreHistory,
+    scorecardData:setScorecardData,
+  };
+  syncRef.current.onMerged = (key, update) => {
+    const name = Object.keys(KEYS).find(n=>KEYS[n]===key);
+    const setter = name==="settings" ? setSettings : savedSetters[name];
+    if(setter) setter(update);
+  };
+
+  // Older documents kept the whole file inside the document list. Move each to its own row.
+  useEffect(()=>{
+    if(!dbLoaded || !isStaff) return;
+    (async()=>{
+      for(const doc of documents.filter(d=>d.fileData)){
+        if(!await db.saveFile(doc.id, doc.fileData)) return;
+        setDocuments(p=>p.map(d=>d.id===doc.id?{...d,fileData:null,hasFile:true}:d));
+      }
+    })();
+  // eslint-disable-next-line
+  },[dbLoaded]);
 
   const seg = segment ? SEGMENTS[segment] : null;
   const S = seg ? mkStyles(seg.color) : mkStyles("#f59e0b");
   const accent = seg?.color || "#f59e0b";
 
   // ── AI — throws on error so callers get the actual Anthropic error message ──
-  const callAI = async (system, content, json=true) => {
+  const callAI = async (system, content, json=true, maxTokens=1000) => {
     const r = await authedFetch("/api/claude", {
       method:"POST",
-      body: JSON.stringify({system, prompt:content, max_tokens:1000, orgId: organization?.id}),
+      body: JSON.stringify({system, prompt:content, max_tokens:maxTokens, orgId: organization?.id}),
     });
     const d = await r.json();
     if(!r.ok || d.error) {
@@ -985,17 +1030,29 @@ function ContractorOS() {
   const importExcelPL = async (file) => {
     setExcelImporting(true); setExcelResult(null);
     try {
-      const text = await file.text();
-      const result = await callAI(
-        `You are a financial data extractor. Parse this CSV/text data from a QuickBooks or Excel P&L export and extract all line items. Respond ONLY with JSON (no markdown):
-{"revenue":[{"description":"...","amount":0,"date":"YYYY-MM-DD","category":"revenue"}],
-"expenses":[{"description":"...","amount":0,"date":"YYYY-MM-DD","category":"fuel|maintenance|insurance|driver_pay|other"}],
-"summary":{"totalRevenue":0,"totalExpenses":0,"netProfit":0,"period":"..."}}`,
-        `File name: ${file.name}\n\nContent:\n${text.slice(0,8000)}`
-      );
-      if(result) { setExcelResult(result); }
+      const read = readItems(await readSheets(file));
+      let {revenue: rev=[], expenses: exp=[]} = read;
+      if(read.pieces){
+        if(!read.pieces.length) throw new Error("This file is empty.");
+        if(read.pieces.length>10) throw new Error("This file is too long to read at once (over 300 rows). Split it into smaller files, or use our template, which has no limit.");
+        // Read a piece at a time, so a long file is never cut off part way.
+        for(const piece of read.pieces){
+          const part = await callAI(
+            `You are a financial data extractor. You get part of a QuickBooks or Excel P&L export. Extract every line item in the part. Skip totals, subtotals and net lines, so nothing is counted twice. Respond ONLY with JSON (no markdown):
+{"revenue":[{"description":"...","amount":0,"date":"YYYY-MM-DD"}],
+"expenses":[{"description":"...","amount":0,"date":"YYYY-MM-DD","category":"fuel|maintenance|insurance|tires|repairs|driver_pay|tolls|permits|registration|ifta|ucr|eld|uniforms|equipment|phone|other"}]}`,
+            `File name: ${file.name}\nStart of the file, for context only:\n${read.heading}\n\nPart to extract:\n${piece}`, true, 2000);
+          if(!part) throw new Error("Part of this file couldn't be read, so nothing was imported. Try again, or use our template.");
+          rev = rev.concat(part.revenue||[]); exp = exp.concat(part.expenses||[]);
+        }
+      }
+      const clean = (list) => list.map(i=>({...i,amount:Math.abs(toAmount(i.amount)||0),date:toDate(i.date)})).filter(i=>i.amount>0);
+      rev = clean(rev); exp = clean(exp).map(e=>({...e,category:toCategory(e.category)}));
+      if(!rev.length && !exp.length) throw new Error("No revenue or expense lines were found in this file.");
+      const sum = (list) => list.reduce((s,i)=>s+i.amount,0);
+      setExcelResult({revenue:rev,expenses:exp,summary:{totalRevenue:sum(rev),totalExpenses:sum(exp),netProfit:sum(rev)-sum(exp)}});
     } catch(e) {
-      setExcelResult({error:"Could not parse file. Make sure it's a CSV or text export from QuickBooks or Excel."});
+      setExcelResult({error:e.message||"This file couldn't be read. Save it as .xlsx or CSV and try again."});
     }
     setExcelImporting(false);
   };
@@ -1048,44 +1105,9 @@ function ContractorOS() {
     }
   };
 
-  // ── Owner bypass (Clerk email) ──
-  const OWNER_EMAILS = ["bostonrudi1993@gmail.com"];
-  const isOwner = OWNER_EMAILS.includes(user?.emailAddresses?.[0]?.emailAddress || "");
-
-  // ── Clerk-derived role ──
-  const userRole = (() => {
-    if(!user || !organization) return "owner";
-    const email = user?.emailAddresses?.[0]?.emailAddress;
-    if(OWNER_EMAILS.includes(email)) return "owner";
-    const clerkRole = membership?.role;
-    if(clerkRole === "org:admin") return "owner";
-    const meta = membership?.publicMetadata?.role;
-    if(meta === "driver") return "driver";
-    return "manager";
-  })();
-
   // ── Roles ──
   const canEdit = () => userRole === "owner" || userRole === "manager";
   const isRoleOwner = () => userRole === "owner";
-  const isDriverOnly = () => userRole === "driver";
-  const getDriverForUser = () => drivers.find(d=>d.id===currentUser.driverId);
-
-  const switchUser = (user) => {
-    if(!user.pin) { setCurrentUser(user); setSwitchingUser(false); return; }
-    setPinEntry({userId:user.id, enteredPin:"", user});
-  };
-
-  const confirmPin = () => {
-    if(!pinEntry) return;
-    if(pinEntry.enteredPin===pinEntry.user.pin) {
-      setCurrentUser(pinEntry.user);
-      setPinEntry(null);
-      setSwitchingUser(false);
-    } else {
-      setPinEntry(p=>({...p,enteredPin:"",error:true}));
-    }
-  };
-
   // ── PDF Generation ──
   const generatePDF = (type) => {
     const win = window.open("","_blank");
@@ -1124,7 +1146,12 @@ function ContractorOS() {
     if(type==="route") setRoutes(p=>p.map(r=>r.id===editForm.id?{...editForm}:r));
     if(type==="contract") setContracts(p=>p.map(c=>c.id===editForm.id?{...editForm}:c));
     if(type==="driver") setDrivers(p=>p.map(d=>d.id===editForm.id?{...editForm}:d));
-    if(type==="maintenance") setMaintenance(p=>p.map(m=>m.id===editForm.id?{...editForm}:m));
+    if(type==="maintenance") {
+      const before = maintenance.find(m=>m.id===editForm.id);
+      setMaintenance(p=>p.map(m=>m.id===editForm.id?{...editForm}:m));
+      if(before) setExpenses(p=>p.map(e=>isLinkedExpense(e,"maintenance_log",before,before.cost)
+        ? {...e,sourceId:before.id,date:editForm.date,amount:editForm.cost||0,vehicle:editForm.truckName} : e));
+    }
     if(type==="revenue") setRevenue(p=>p.map(r=>r.id===editForm.id?{...editForm}:r));
     if(type==="expense") setExpenses(p=>p.map(e=>e.id===editForm.id?{...editForm}:e));
     if(type==="broker") setBrokers(p=>p.map(b=>b.id===editForm.id?{...editForm}:b));
@@ -1241,11 +1268,9 @@ function ContractorOS() {
     if(isOwner) return true;
     return tierScreens.includes(screenId);
   };
-  const DRIVER_SCREENS = ["dispatch","drivers","payroll","driverschedule"];
   const canAccessScreenForRole = (screenId) => {
     if(isOwner) return true;
     if(!canAccessScreen(screenId)) return false;
-    if(userRole === "driver") return DRIVER_SCREENS.includes(screenId);
     if(userRole === "manager") return !["users","lender"].includes(screenId);
     return true;
   };
@@ -1255,11 +1280,6 @@ function ContractorOS() {
     return "enterprise";
   };
   const toggleNavExpand = (id, e) => { e.stopPropagation(); setNavExpanded(prev=>({...prev,[id]:!prev[id]})); };
-
-  // Drivers can't open the dashboard, so start them on Dispatch instead of an upgrade prompt.
-  useEffect(()=>{
-    if(userRole==="driver" && screen==="dashboard") setScreen("dispatch");
-  },[userRole, screen]);
 
   // Auto-expand active screen in nav
   useEffect(()=>{
@@ -1348,7 +1368,7 @@ function ContractorOS() {
     return last3.reduce((a,b)=>a+b,0)/3;
   })();
   const monthlyFixed=(parseFloat(settings.weeklyTruckPayment||0)*52/12)+parseFloat(settings.monthlyInsurance||0)+parseFloat(settings.existingLoanMonthlyPayment||0);
-  const dscr=monthlyFixed>0?monthlyNetIncome/monthlyFixed:0;
+  const dscr=debtCoverage({monthlyNet:monthlyNetIncome, monthlyFixed, expenses, monthKeys:lastMonthKeys(3)});
   const hasActiveContract=contracts.some(c=>c.status!=="expired"&&(!c.renewalDate||new Date(c.renewalDate)>_hsToday));
   const lenderScore=(monthsOfData>=12?25:monthsOfData>=6?15:monthsOfData>=3?8:0)+(dscr>=1.25?25:dscr>=1.0?15:0)+(hasActiveContract?25:0)+((compliance.trucks||[]).length>0?25:0);
 
@@ -1365,6 +1385,14 @@ function ContractorOS() {
       <style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>
     </div>
   );
+
+  // ── Drivers get their own read-only page. They never see the rest of the app. ──
+  if(!isStaff){
+    if(subscription && !subscription.hasAccess) return <PlanError message="Your company's ContractorOS plan is not active. Ask your company owner to update it." retryLabel="Try again" onRetry={()=>window.location.reload()} signOut={signOut}/>;
+    return <DriverHome S={S} accent={accent} driver={drivers[0]} dispatches={dispatches} payroll={payroll} hosLog={hosLog}
+      scheduleData={scheduleData} companyName={organization.name} linked={!!membership?.publicMetadata?.driverId}
+      signOut={signOut} fmt$={fmt$} fmtDate={fmtDate}/>;
+  }
 
   // ── Segment selector ──
   if(!segment) {
@@ -1609,11 +1637,12 @@ function ContractorOS() {
     showAlertSetup, setShowAlertSetup, alertPhone, setAlertPhone, alertEmail, setAlertEmail,
     // handlers
     openEdit, saveEdit, closeModal, generatePDF, generateNotifications,
-    canEdit, isOwner, isRoleOwner, isDriverOnly, userRole, getDriverForUser, switchUser, switchingUser, setSwitchingUser, confirmPin, requestPushPermission,
+    canEdit, isOwner, isRoleOwner, userRole, requestPushPermission,
     confirmAlertSetup, sendTestNotif, notifPermission,
     analyzeLoad, parseLoad, analyzeRoute, askDot, lookupDOT, applyToSettings,
     importExcelPL, confirmExcelImport, showValidation, compressImage, handleNav,
     // computed
+    savedState, savedSetters, getFile:db.getFile, saveFile:db.saveFile, deleteFile:db.deleteFile,
     urgentItems, totalRevenue, totalExpenses, netProfit,
     totalHealthScore, healthLabel, healthInsight,
     compScore, compWhy, compAction, compActionLabel,
@@ -1656,41 +1685,6 @@ function ContractorOS() {
         onboardDismissed={onboardDismissed} setOnboardDismissed={setOnboardDismissed}
         accent={accent} S={S} onNav={handleNav} setNavOpen={setNavOpen}
       />
-
-      {/* PIN Entry Modal */}
-      {pinEntry&&(
-        <div style={{position:"fixed",top:0,left:0,right:0,bottom:0,background:"rgba(0,0,0,0.9)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:2000,padding:20}}>
-          <div style={{background:"#141414",border:`1px solid ${accent}44`,borderRadius:10,padding:"32px 28px",maxWidth:320,width:"100%",textAlign:"center"}}>
-            <div style={{fontFamily:"'Barlow Condensed',sans-serif",fontSize:22,fontWeight:800,color:"#e8e4d8",marginBottom:4}}>Switch User</div>
-            <div style={{fontSize:12,color:"#999",marginBottom:20}}>Signing in as <span style={{color:accent}}>{pinEntry.user.name}</span></div>
-            <div style={{fontSize:11,color:"#999",marginBottom:10}}>Enter PIN</div>
-            <input type="password" maxLength={6} value={pinEntry.enteredPin} onChange={e=>setPinEntry(p=>({...p,enteredPin:e.target.value,error:false}))} onKeyDown={e=>e.key==="Enter"&&confirmPin()} placeholder="••••" style={{...S.input,textAlign:"center",fontSize:24,letterSpacing:"0.3em",marginBottom:8}} autoFocus/>
-            {pinEntry.error&&<div style={{fontSize:11,color:"#ef4444",marginBottom:8}}>Incorrect PIN — try again</div>}
-            <div style={{display:"flex",gap:10,marginTop:12}}>
-              <button className="hov" onClick={confirmPin} style={S.btn}>Confirm</button>
-              <button onClick={()=>setPinEntry(null)} style={S.ghost}>Cancel</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* User role bar */}
-      {currentUser.role!=="owner"&&(
-        <div style={{background:currentUser.role==="manager"?"#0d0d1a":"#0a100a",borderBottom:`1px solid ${currentUser.role==="manager"?"#2a2a5a":"#1a3a1a"}`,padding:"6px 16px",display:"flex",alignItems:"center",justifyContent:"space-between",flexShrink:0}}>
-          <div style={{fontSize:10,color:currentUser.role==="manager"?"#8888cc":"#4ade80",letterSpacing:"0.15em",textTransform:"uppercase"}}>
-            {currentUser.role==="manager"?"👔 Manager View":"🚗 Driver View"} — {currentUser.name}
-            {currentUser.role==="driver"&&<span style={{color:"#999",marginLeft:8}}>Read only</span>}
-          </div>
-          <button onClick={()=>setSwitchingUser(true)} style={{background:"transparent",border:"1px solid #2a2a2a",color:"#999",padding:"3px 10px",fontSize:9,cursor:"pointer",borderRadius:3,fontFamily:"'DM Mono',monospace",letterSpacing:"0.1em"}}>Switch User</button>
-        </div>
-      )}
-
-      {/* Clerk role driver banner */}
-      {isDriverOnly()&&(
-        <div style={{background:"#0a0f1a",borderBottom:"1px solid #1a1a3a",color:"#6666aa",fontSize:10,padding:"8px 18px",letterSpacing:"0.08em",flexShrink:0}}>
-          🚛 Driver view — you can see your dispatch, HOS log, and pay stubs
-        </div>
-      )}
 
       <Nav navOpen={navOpen} setNavOpen={setNavOpen} seg={seg} screen={screen} accent={accent} urgentItems={urgentItems} onNav={handleNav}
         navExpanded={navExpanded} toggleNavExpand={toggleNavExpand} canAccessScreen={canAccessScreenForRole}

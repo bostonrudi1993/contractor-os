@@ -80,6 +80,9 @@ export default function DriverSchedule(p) {
     urgentItems, SubNav, Stat, ExpiryBadge, Loader, fmt$, fmtDate, daysUntil,
     statusColor, statusLabel, gradeColor, MODAL_CONFIGS,
   } = p;
+  // The date where the user is. toISOString() is London time, which is already tomorrow in a US evening.
+  const localDate = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+  const setDay = (week,day,change) => setScheduleData(prev=>({...prev,[week]:{...prev[week],[day]:change(prev[week]?.[day]||[])}}));
   return (
         <div style={{flex:1,overflowY:"auto",padding:24}}>
           <div style={{maxWidth:900,margin:"0 auto",animation:"fadeUp 0.3s ease"}}>
@@ -91,7 +94,7 @@ export default function DriverSchedule(p) {
             </div>
             {scheduleTab==="weekly"&&(()=>{
               const baseDate=new Date();baseDate.setDate(baseDate.getDate()-baseDate.getDay()+(scheduleWeekOffset*7));
-              const days=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map((name,i)=>{const d=new Date(baseDate);d.setDate(d.getDate()+i);return {name,date:d.toISOString().slice(0,10)};});
+              const days=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map((name,i)=>{const d=new Date(baseDate);d.setDate(d.getDate()+i);return {name,date:localDate(d)};});
               const weekKey=days[0].date;
               const weekAssignments=scheduleData[weekKey]||{};
               return <div>
@@ -115,19 +118,15 @@ export default function DriverSchedule(p) {
                         <div key={ai} style={{fontSize:10,color:"#e8e4d8",marginBottom:3,display:"flex",justifyContent:"space-between"}}>
                           <span>{a.driverName}</span>
                           <button onClick={()=>{
-                            const newW={...scheduleData};if(!newW[weekKey])newW[weekKey]={};
-                            newW[weekKey][di]=(newW[weekKey][di]||[]).filter((_,j)=>j!==ai);
-                            setScheduleData(newW);
+                            setDay(weekKey,di,list=>list.filter((_,j)=>j!==ai));
                           }} style={{background:"transparent",border:"none",color:"#ef4444",cursor:"pointer",fontSize:9,padding:0}}>×</button>
                         </div>
                       ))}
                       <select onChange={e=>{
                         if(!e.target.value)return;
-                        const drv=drivers.find(d=>d.id===e.target.value);
+                        const drv=drivers.find(d=>String(d.id)===e.target.value);
                         if(!drv)return;
-                        const newW={...scheduleData};if(!newW[weekKey])newW[weekKey]={};
-                        newW[weekKey][di]=[...(newW[weekKey][di]||[]),{driverId:drv.id,driverName:drv.name,route:""}];
-                        setScheduleData(newW);e.target.value="";
+                        setDay(weekKey,di,list=>[...list,{driverId:drv.id,driverName:drv.name,route:""}]);e.target.value="";
                       }} style={{...S.input,fontSize:9,padding:"2px 4px",marginTop:4}} defaultValue="">
                         <option value="">+ Assign</option>
                         {drivers.filter(d=>d.status==="active").map(d=><option key={d.id} value={d.id}>{d.name}</option>)}
@@ -151,10 +150,8 @@ export default function DriverSchedule(p) {
                       return <div key={di} style={{textAlign:"center"}}>
                         <div style={{fontSize:9,color:"#999",marginBottom:2}}>{day}</div>
                         <select value={status} onChange={e=>{
-                          const newAvail={...(scheduleData?.availability||{})};
-                          if(!newAvail[drv.id])newAvail[drv.id]={};
-                          newAvail[drv.id][di]=e.target.value;
-                          setScheduleData(prev=>({...prev,availability:newAvail}));
+                          const value=e.target.value;
+                          setScheduleData(prev=>({...prev,availability:{...prev.availability,[drv.id]:{...prev.availability?.[drv.id],[di]:value}}}));
                         }} style={{fontSize:9,padding:"2px",background:"#0f0f0f",border:`1px solid ${color}44`,borderRadius:3,color,width:80}}>
                           <option>Available</option><option>Unavailable</option><option>On Leave</option><option>Injury</option>
                         </select>

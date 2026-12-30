@@ -191,7 +191,7 @@ export default function Finance(p) {
                     <div key={e.id} style={{...S.card,display:"flex",alignItems:"center",gap:14}}>
                       <div style={{flex:1}}>
                         <div style={{fontSize:12,color:"#c8c4bc",display:"flex",alignItems:"center",gap:8}}>
-                          {e.category.replace(/_/g," ").replace(/\w/g,l=>l.toUpperCase())} {e.description?`— ${e.description}`:""}
+                          {(e.category||"other").replace(/_/g," ").replace(/\w/g,l=>l.toUpperCase())} {e.description?`— ${e.description}`:""}
                           {e.source&&<span style={{fontSize:8,color:"#999",border:"1px solid #2a2a2a",padding:"1px 5px",borderRadius:3,textTransform:"uppercase",letterSpacing:"0.08em"}}>{e.source==="fuel_log"?"⛽ fuel":e.source==="maintenance"?"🔧 maint":e.source==="payroll"?"💵 payroll":"auto"}</span>}
                         </div>
                         <div style={{fontSize:10,color:"#999"}}>{e.date} {e.vehicle?`· ${e.vehicle}`:""}</div>
@@ -238,7 +238,7 @@ export default function Finance(p) {
                       <div style={{fontSize:11,color:"#8888cc"}}>{step}</div>
                     </div>
                   ))}
-                  <div style={{marginTop:10,fontSize:10,color:"#3a3a5a",fontStyle:"italic"}}>Excel users: Save your spreadsheet as CSV (File → Save As → CSV) before uploading.</div>
+                  <div style={{marginTop:10,fontSize:10,color:"#3a3a5a",fontStyle:"italic"}}>Excel users: upload your .xlsx file as it is.</div>
                 </div>
 
                 {/* Upload area */}
@@ -249,11 +249,11 @@ export default function Finance(p) {
                       onDragLeave={e=>{e.currentTarget.style.borderColor="#2a2a4a";}}
                       onDrop={e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f)importExcelPL(f);}}>
                       <div style={{fontSize:32,marginBottom:12}}>📊</div>
-                      <div style={{fontFamily:"'Barlow Condensed',sans-serif",fontSize:18,fontWeight:700,color:"#e8e4d8",marginBottom:6}}>Drop your CSV file here</div>
+                      <div style={{fontFamily:"'Barlow Condensed',sans-serif",fontSize:18,fontWeight:700,color:"#e8e4d8",marginBottom:6}}>Drop your Excel or CSV file here</div>
                       <div style={{fontSize:11,color:"#999",marginBottom:16}}>or click to browse</div>
-                      <div style={{fontSize:10,color:"#3a3a5a"}}>Supports: QuickBooks CSV export, Excel CSV, plain text P&L</div>
+                      <div style={{fontSize:10,color:"#3a3a5a"}}>Supports: our template (.xlsx), Excel .xlsx, QuickBooks or Excel CSV</div>
                     </div>
-                    <input type="file" accept=".csv,.txt,.xls,.xlsx" style={{display:"none"}} onChange={e=>{const f=e.target.files[0];if(f)importExcelPL(f);}}/>
+                    <input type="file" accept=".csv,.txt,.xlsx" style={{display:"none"}} onChange={e=>{const f=e.target.files[0];if(f)importExcelPL(f);}}/>
                   </label>
                 )}
 

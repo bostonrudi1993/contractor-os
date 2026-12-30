@@ -1,5 +1,5 @@
 const { createClient } = require("@supabase/supabase-js");
-const { requireOrgMember, sendError } = require("./_lib/clerkAuth");
+const { requireStaff, sendError } = require("./_lib/clerkAuth");
 
 const MAX_REQUESTS_PER_HOUR = 20;
 
@@ -21,8 +21,8 @@ module.exports = async function handler(req, res) {
 
   const { prompt, system, base64Data, mediaType, model, max_tokens, orgId } = req.body || {};
 
-  // Only signed-in members of a company may spend AI credits.
-  try { await requireOrgMember(req, orgId); } catch (err) { return sendError(res, err); }
+  // Only signed-in owners and managers may spend AI credits.
+  try { await requireStaff(req, orgId); } catch (err) { return sendError(res, err); }
 
   if (!prompt) {
     return res.status(400).json({ error: "Missing prompt" });

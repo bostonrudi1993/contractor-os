@@ -8,7 +8,7 @@ export default function Settings({seg, accent, S, settings, setSettings, segment
         <div style={{...S.card,marginBottom:16}}>
           <div style={{fontSize:10,color:"#999",letterSpacing:"0.2em",textTransform:"uppercase",marginBottom:14}}>Company Info</div>
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
-            {[["companyName","Company Name","My Fleet LLC"],["homeBase","Home Base (City, ST)","Greer, SC"]].map(([f,lbl,ph])=>(
+            {[["companyName","Company Name","My Fleet LLC"],["homeBase","Home Base (City, ST)","Greer, SC"],["dotNumber","USDOT Number","1234567"]].map(([f,lbl,ph])=>(
               <div key={f}><label style={S.label}>{lbl}</label><input value={settings[f]||""} onChange={e=>setSettings(p=>({...p,[f]:e.target.value}))} placeholder={ph} style={S.input}/></div>
             ))}
           </div>

@@ -196,7 +196,7 @@ export default function Routes(p) {
                   </label>
                   <input placeholder="Notes" value={dnrForm.notes} onChange={e=>setDnrForm(p=>({...p,notes:e.target.value}))} style={{...S.input,marginBottom:8}}/>
                   <button className="hov" onClick={()=>{
-                    const drv=drivers.find(d=>d.id===dnrForm.driverId);
+                    const drv=drivers.find(d=>String(d.id)===String(dnrForm.driverId));
                     setDnrLog(p=>[{id:Date.now(),driverName:drv?.name||"",...dnrForm},...p]);
                     setDnrForm({date:"",driverId:"",address:"",packageId:"",description:"",responseSubmittedToAmazon:false,responseDate:"",resolution:"Pending",notes:""});
                     setShowDnrAdd(false);
@@ -262,7 +262,7 @@ export default function Routes(p) {
                   </div>
                   <textarea placeholder="Incidents" value={tripSheetForm.incidents} onChange={e=>setTripSheetForm(p=>({...p,incidents:e.target.value}))} style={{...S.input,marginBottom:8,minHeight:50}}/>
                   <button className="hov" onClick={()=>{
-                    const drv=drivers.find(d=>d.id===tripSheetForm.driverId);
+                    const drv=drivers.find(d=>String(d.id)===String(tripSheetForm.driverId));
                     setTripSheets(p=>[{id:Date.now(),driverName:drv?.name||"",...tripSheetForm},...p]);
                     setTripSheetForm({date:"",driverId:"",routeId:"",origin:"",destination:"",scheduledDeparture:"",actualDeparture:"",scheduledArrival:"",actualArrival:"",miles:"",vehicleId:"",fuelAdded:"",incidents:"",supervisorNotes:"",mailClasses:[]});
                     setShowTripSheetAdd(false);

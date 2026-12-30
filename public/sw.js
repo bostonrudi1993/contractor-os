@@ -1,77 +1,63 @@
-// ContractorOS Service Worker v2
-// Improved caching for reliable PWA install experience
+// ContractorOS Service Worker v3
+// Pages always come from the network first, so a new version reaches everyone on their next
+// visit. The saved copy is only used when there is no internet connection.
 
-const CACHE_NAME = 'contractoros-v2';
-const STATIC_ASSETS = [
-  '/',
-  '/index.html',
-  '/manifest.json',
-];
+const CACHE_NAME = 'contractoros-v3';
+const STATIC_ASSETS = ['/', '/index.html', '/manifest.json'];
 
-// Install — cache core assets
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(STATIC_ASSETS);
-    }).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.addAll(STATIC_ASSETS))
+      .then(() => self.skipWaiting())
   );
 });
 
-// Activate — clean up old caches
+// Remove old caches. v2 kept showing an old copy of the app, so a browser coming from v2
+// also reloads its open pages once to pick up the current version.
 self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((cacheNames) => {
-      return Promise.all(
-        cacheNames
-          .filter((name) => name !== CACHE_NAME)
-          .map((name) => caches.delete(name))
-      );
-    }).then(() => self.clients.claim())
-  );
+  event.waitUntil((async () => {
+    const old = (await caches.keys()).filter((name) => name !== CACHE_NAME);
+    await Promise.all(old.map((name) => caches.delete(name)));
+    await self.clients.claim();
+    if (old.includes('contractoros-v2')) {
+      const pages = await self.clients.matchAll({ type: 'window' });
+      // Not awaited: the reload itself waits for this step to finish.
+      pages.forEach((page) => page.navigate(page.url).catch(() => {}));
+    }
+  })());
 });
 
-// Fetch strategy: network-first for API calls, cache-first for static assets
+const save = (request, response) => {
+  if (response.ok) {
+    const clone = response.clone();
+    caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+  }
+  return response;
+};
+
 self.addEventListener('fetch', (event) => {
-  if (event.request.method !== 'GET') return;
+  const { request } = event;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
 
-  const url = new URL(event.request.url);
-
-  // Always go to network for API calls
-  const isApi = url.hostname.includes('anthropic.com') ||
-    url.hostname.includes('supabase.co') ||
-    url.hostname.includes('clerk.') ||
-    url.hostname.includes('fmcsa.dot.gov') ||
-    url.hostname.includes('resend.com') ||
-    url.pathname.startsWith('/api/');
-
-  if (isApi) return;
-
-  // Network-first for HTML (so app always updates)
-  if (url.pathname === '/' || url.pathname.endsWith('.html')) {
+  // Built files have a unique name per version (index-AbC123.js), so a saved copy is never stale.
+  if (url.pathname.startsWith('/assets/')) {
     event.respondWith(
-      fetch(event.request)
-        .then((response) => {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put(event.request, clone));
-          return response;
-        })
-        .catch(() => caches.match(event.request))
+      caches.match(request).then((cached) => cached || fetch(request).then((r) => save(request, r)))
     );
     return;
   }
 
-  // Cache-first for fonts and static assets
+  // Everything else, including the app page itself: network first, saved copy if offline.
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      if (cached) return cached;
-      return fetch(event.request).then((response) => {
-        if (response.ok) {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put(event.request, clone));
-        }
-        return response;
-      });
-    })
+    fetch(request)
+      .then((r) => save(request, r))
+      .catch(async () => {
+        const isAppPage = request.mode === 'navigate' && url.pathname.startsWith('/app');
+        return (await caches.match(request)) || (isAppPage && (await caches.match('/index.html'))) || Response.error();
+      })
   );
 });
 

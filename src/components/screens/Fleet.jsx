@@ -1,3 +1,4 @@
+import { isLinkedExpense } from "../../money.js";
 // Fleet screen
 export default function Fleet(p) {
   const {
@@ -136,7 +137,7 @@ export default function Fleet(p) {
                       if(!vehicleName||!maintForm.type) return;
                       const mEntry={...maintForm,truckName:vehicleName,id:Date.now()};
                       setMaintenance(p=>[mEntry,...p]);
-                      if(parseFloat(mEntry.cost||0)>0){setExpenses(p=>[{id:Date.now()+1,date:mEntry.date,category:"maintenance",amount:mEntry.cost,description:`Maintenance — ${vehicleName||mEntry.truckName||""}${mEntry.type?" · "+mEntry.type:""}`,vehicle:vehicleName||mEntry.truckName,source:"maintenance_log"},...p]);}
+                      if(parseFloat(mEntry.cost||0)>0){setExpenses(p=>[{id:Date.now()+1,date:mEntry.date,category:"maintenance",amount:mEntry.cost,description:`Maintenance — ${vehicleName||mEntry.truckName||""}${mEntry.type?" · "+mEntry.type:""}`,vehicle:vehicleName||mEntry.truckName,source:"maintenance_log",sourceId:mEntry.id},...p]);}
                       setMaintForm({truckName:"",type:"",date:"",mileage:"",cost:"",notes:"",nextDueMiles:""});
                       setMaintCustomVehicle("");
                       setShowAddMaint(false);
@@ -151,7 +152,7 @@ export default function Fleet(p) {
                       {m.cost&&<div style={{fontSize:14,fontFamily:"'Barlow Condensed',sans-serif",fontWeight:700,color:"#ef4444",flexShrink:0}}>{fmt$(parseFloat(m.cost))}</div>}
                       {m.nextDueMiles&&<div style={{textAlign:"right",flexShrink:0}}><div style={{fontSize:9,color:"#999"}}>Next</div><div style={{fontSize:12,color:"#f59e0b"}}>{parseInt(m.nextDueMiles).toLocaleString()} mi</div></div>}
                       <button onClick={()=>openEdit("maintenance",m)} style={{background:"transparent",border:`1px solid ${accent}44`,color:accent,cursor:"pointer",fontSize:10,padding:"3px 10px",borderRadius:3,fontFamily:"'DM Mono',monospace",flexShrink:0}}>Edit</button>
-                      <button onClick={()=>setMaintenance(p=>p.filter(x=>x.id!==m.id))} style={{background:"transparent",border:"none",color:"#888",cursor:"pointer",fontSize:12,flexShrink:0}}>✕</button>
+                      <button onClick={()=>{setMaintenance(p=>p.filter(x=>x.id!==m.id));setExpenses(p=>p.filter(e=>!isLinkedExpense(e,"maintenance_log",m,m.cost)));}} style={{background:"transparent",border:"none",color:"#888",cursor:"pointer",fontSize:12,flexShrink:0}}>✕</button>
                     </div>
                   ))}
                 </div>
@@ -201,7 +202,7 @@ export default function Fleet(p) {
                       <button className="hov" onClick={()=>{const name=fuelForm.truckName==="__other__"?(fuelForm._customTruck||""):fuelForm.truckName;if(!name||!fuelForm.gallons||!fuelForm.date)return;const fuelEntry={...fuelForm,truckName:name,id:Date.now()};
                     setFuelLog(p=>[fuelEntry,...p]);
                     // Auto-sync to expenses
-                    if(fuelEntry.totalCost){setExpenses(p=>[{id:Date.now()+1,date:fuelEntry.date,category:"fuel",amount:fuelEntry.totalCost,description:`Fuel — ${name}${fuelEntry.gallons?` (${fuelEntry.gallons} gal)`:""}${fuelEntry.state?` · ${fuelEntry.state}`:""}`,vehicle:name,source:"fuel_log"},...p]);}
+                    if(fuelEntry.totalCost){setExpenses(p=>[{id:Date.now()+1,date:fuelEntry.date,category:"fuel",amount:fuelEntry.totalCost,description:`Fuel — ${name}${fuelEntry.gallons?` (${fuelEntry.gallons} gal)`:""}${fuelEntry.state?` · ${fuelEntry.state}`:""}`,vehicle:name,source:"fuel_log",sourceId:fuelEntry.id},...p]);}
                     setFuelForm({truckName:"",date:"",gallons:"",pricePerGallon:"",totalCost:"",odometer:"",state:"",cardType:"company",notes:""});setFuelShowAdd(false);}} style={{...S.btn,marginTop:14}}>Save Fuel Entry</button>
                     </div>
                   )}
@@ -210,7 +211,7 @@ export default function Fleet(p) {
                     {fuelLog.map(r=>(<div key={r.id} style={{...S.card,display:"flex",alignItems:"center",gap:14}}>
                       <div style={{flex:1}}><div style={{fontSize:12,color:"#c8c4bc"}}>{r.truckName} — {r.gallons} gal{r.state?` · ${r.state}`:""}</div><div style={{fontSize:10,color:"#999"}}>{fmtDate(r.date)} · {r.cardType}{r.odometer?` · ${parseInt(r.odometer).toLocaleString()} mi`:""}{r.notes?` · ${r.notes}`:""}</div></div>
                       <div style={{textAlign:"right",flexShrink:0}}><div style={{fontSize:16,fontFamily:"'Barlow Condensed',sans-serif",fontWeight:700,color:"#ef4444"}}>{fmt$(parseFloat(r.totalCost||0))}</div>{r.pricePerGallon&&<div style={{fontSize:9,color:"#999"}}>${parseFloat(r.pricePerGallon).toFixed(3)}/gal</div>}</div>
-                      <button onClick={()=>setFuelLog(p=>p.filter(x=>x.id!==r.id))} style={{background:"transparent",border:"none",color:"#888",cursor:"pointer",fontSize:12}}>✕</button>
+                      <button onClick={()=>{setFuelLog(p=>p.filter(x=>x.id!==r.id));setExpenses(p=>p.filter(e=>!isLinkedExpense(e,"fuel_log",r,r.totalCost)));}} style={{background:"transparent",border:"none",color:"#888",cursor:"pointer",fontSize:12}}>✕</button>
                     </div>))}
                   </div>
                 </div>

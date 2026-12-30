@@ -99,7 +99,7 @@ export default function Invoices(p) {
                 <button className="hov" onClick={()=>setInvoiceShowAdd(!invoiceShowAdd)} style={S.btn}>{invoiceShowAdd?"Cancel":"+ New Invoice"}</button>
               </div>
               <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:12,marginBottom:20}}>
-                {[["Total Open",fmt$(totalOpen),"#f59e0b"],["Overdue",fmt$(overdue.reduce((s,i)=>s+parseFloat(i.amount||0),0)),overdue.length>0?"#ef4444":"#555"],["Collected YTD",fmt$(paid.reduce((s,i)=>s+parseFloat(i.amount||0),0)),"#22c55e"]].map(([lbl,val,col])=>(
+                {[["Total Open",fmt$(totalOpen),"#f59e0b"],["Overdue",fmt$(overdue.reduce((s,i)=>s+parseFloat(i.amount||0),0)),overdue.length>0?"#ef4444":"#555"],["Collected YTD",fmt$(paid.filter(i=>(i.paidDate||i.issueDate||"").startsWith(String(new Date().getFullYear()))).reduce((s,i)=>s+parseFloat(i.amount||0),0)),"#22c55e"]].map(([lbl,val,col])=>(
                   <div key={lbl} style={S.card}><div style={{fontSize:22,fontFamily:"'Barlow Condensed',sans-serif",fontWeight:800,color:col}}>{val}</div><div style={{fontSize:9,color:"#999",letterSpacing:"0.15em",textTransform:"uppercase",marginTop:4}}>{lbl}</div></div>
                 ))}
               </div>

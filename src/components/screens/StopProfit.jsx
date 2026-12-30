@@ -14,6 +14,7 @@ export default function StopProfit(p) {
   const [insOvr, setInsOvr] = useState({on:false,v:""});
   const [truckOvr, setTruckOvr] = useState({on:false,v:""});
   const [hourlyMap, setHourlyMap] = useState({});
+  const [stopsMap, setStopsMap] = useState({});
   const [gasExpanded, setGasExpanded] = useState(false);
   const [manualDays, setManualDays] = useState("");
 
@@ -21,12 +22,18 @@ export default function StopProfit(p) {
   const entryDate = stopProfitForm.date || today;
   const stops = parseFloat(stopProfitForm.stops||0);
   const stopRate = parseFloat(stopProfitForm.stopRate||0);
-  const dailyGuarantee = parseFloat(stopProfitForm.dailyGuarantee!=null ? stopProfitForm.dailyGuarantee : (settings?.clientDailyRate||0));
-  const mileStipendRate = parseFloat(stopProfitForm.mileStipendRate!=null ? stopProfitForm.mileStipendRate : (settings?.mileStipendRate||0));
+  // A blank box means "use the number from Settings". A typed 0 stays 0.
+  const orDefault = (typed, fallback) => parseFloat(typed==null||typed==="" ? (fallback||0) : typed) || 0;
+  const dailyGuarantee = orDefault(stopProfitForm.dailyGuarantee, settings?.clientDailyRate);
+  const mileStipendRate = orDefault(stopProfitForm.mileStipendRate, settings?.mileStipendRate);
 
-  // Auto-fill miles from odometer: diff of two entries on entryDate
-  const todayOdom = (odometer||[]).filter(o=>o.date===entryDate).sort((a,b)=>parseFloat(b.reading)-parseFloat(a.reading));
-  const odomMiles = todayOdom.length>=2 ? parseFloat(todayOdom[0].reading)-parseFloat(todayOdom[todayOdom.length-1].reading) : null;
+  // Auto-fill miles from odometer: last minus first reading of the day for each truck, added up
+  const readingsByTruck = {};
+  (odometer||[]).filter(o=>o.date===entryDate&&parseFloat(o.reading)>0).forEach(o=>{
+    (readingsByTruck[o.truckName||""] ||= []).push(parseFloat(o.reading));
+  });
+  const truckDays = Object.values(readingsByTruck).filter(r=>r.length>=2);
+  const odomMiles = truckDays.length ? truckDays.reduce((s,r)=>s+Math.max(...r)-Math.min(...r),0) : null;
   const milesDriven = parseFloat(stopProfitForm.milesDriven!=null&&stopProfitForm.milesDriven!==""
     ? stopProfitForm.milesDriven
     : (odomMiles!=null ? odomMiles : 0));
@@ -37,24 +44,35 @@ export default function StopProfit(p) {
 
   // Driver pay — full payType model
   const todayDisp = dispatches.filter(d=>d.date===entryDate);
-  const driverBreakdowns = todayDisp.map(d=>{
-    const dr = drivers.find(x=>x.name===d.driverName||x.id===d.driverId);
+  const findDriver = d => drivers.find(x=>String(x.id)===String(d.driverId)) || drivers.find(x=>x.name===d.driverName);
+  // One line per driver, even with several runs that day
+  const crew = todayDisp.filter((d,i)=>todayDisp.findIndex(x=>(findDriver(x)||x.driverName)===(findDriver(d)||d.driverName))===i);
+  // Drivers paid by the stop share the day's stops equally unless you type how many each one did
+  const paidByStop = dr => dr && (dr.payType==="per_stop" || (dr.payType==="per_day"&&parseFloat(dr.bonusRate||0)>0));
+  const stopCrew = crew.map(findDriver).filter(paidByStop);
+  const typedStops = dr => stopsMap[dr.id]!=null&&stopsMap[dr.id]!=="" ? parseFloat(stopsMap[dr.id])||0 : null;
+  const untyped = stopCrew.filter(dr=>typedStops(dr)===null);
+  const stopsLeft = Math.max(0, stops-stopCrew.reduce((s,dr)=>s+(typedStops(dr)||0),0));
+  const stopsFor = dr => typedStops(dr) ?? parseFloat((stopsLeft/untyped.length).toFixed(2));
+  const driverBreakdowns = crew.map(d=>{
+    const dr = findDriver(d);
     if(!dr) return {name:d.driverName||"Unknown",pay:0,desc:"Unknown driver",needsHours:false};
     const rate = parseFloat(dr.payRate||0);
     const hours = parseFloat(hourlyMap[d.driverName]||hourlyMap[dr.id]||0);
+    const myStops = paidByStop(dr) ? stopsFor(dr) : 0;
     let base=0, desc="";
     if(dr.payType==="per_day")       { base=rate; desc=`$${rate.toFixed(2)}/day base`; }
-    else if(dr.payType==="per_stop") { base=stops*rate; desc=`${stops} stops × $${rate.toFixed(2)}`; }
+    else if(dr.payType==="per_stop") { base=myStops*rate; desc=`${myStops} stops × $${rate.toFixed(2)}`; }
     else if(dr.payType==="percentage"){ base=totalRevenue*(rate/100); desc=`${rate}% of $${totalRevenue.toFixed(0)} revenue`; }
     else if(dr.payType==="hourly")   { base=hours*rate; desc=hours>0?`${hours}h × $${rate.toFixed(2)}`:"Enter hours below"; }
     else if(dr.payType==="salary")   { base=rate/52/5; desc=`$${rate.toFixed(0)}/yr ÷ 260 days`; }
     const bonusRate = parseFloat(dr.bonusRate||0);
     let bonus=0, bonusDesc="";
-    if(bonusRate>0 && dr.payType==="per_day" && stops>0){
-      bonus=stops*bonusRate;
-      bonusDesc=` + $${bonus.toFixed(2)} stop bonus (${stops} × $${bonusRate.toFixed(2)})`;
+    if(bonusRate>0 && dr.payType==="per_day" && myStops>0){
+      bonus=myStops*bonusRate;
+      bonusDesc=` + $${bonus.toFixed(2)} stop bonus (${myStops} × $${bonusRate.toFixed(2)})`;
     }
-    return {name:dr.name||d.driverName,pay:base+bonus,desc:`${desc}${bonusDesc}`,needsHours:dr.payType==="hourly"&&hours===0,driverKey:d.driverName||dr.id};
+    return {name:dr.name||d.driverName,pay:base+bonus,desc:`${desc}${bonusDesc}`,needsHours:dr.payType==="hourly"&&hours===0,driverKey:d.driverName||dr.id,stopsKey:stopCrew.length>1&&paidByStop(dr)?dr.id:null,myStops};
   });
   const dpAuto = driverBreakdowns.reduce((s,d)=>s+d.pay,0);
   const driverPay = dpOvr.on ? parseFloat(dpOvr.v||0) : dpAuto;
@@ -158,7 +176,7 @@ export default function StopProfit(p) {
       wasAnyOverridden:gasOvr.on||dpOvr.on||insOvr.on||truckOvr.on,
     },...prev]);
     setStopProfitForm({date:"",stops:"",stopRate:"",dailyGuarantee:"",milesDriven:"",mileStipendRate:"",revenuePerStop:"",driverPay:"",fuelCost:"",vehicleCost:"",otherCosts:""});
-    setGasOvr({on:false,v:""});setDpOvr({on:false,v:""});setInsOvr({on:false,v:""});setTruckOvr({on:false,v:""});setHourlyMap({});setManualDays("");
+    setGasOvr({on:false,v:""});setDpOvr({on:false,v:""});setInsOvr({on:false,v:""});setTruckOvr({on:false,v:""});setHourlyMap({});setStopsMap({});setManualDays("");
   };
 
   const linkBtn = (label, screen) => (
@@ -272,6 +290,14 @@ export default function StopProfit(p) {
                   {driverBreakdowns.map((d,i)=>(
                     <div key={i} style={{fontSize:11,color:d.pay>0?"#e8e4d8":"#f59e0b",marginBottom:3}}>
                       {d.name}: {d.desc} = <strong>{fmt$(d.pay)}</strong>
+                      {d.stopsKey!=null&&(
+                        <label style={{marginLeft:8,fontSize:9,color:"#999"}}>stops{" "}
+                          <input type="number" placeholder={String(d.myStops)} min={0}
+                            value={stopsMap[d.stopsKey]??""}
+                            onChange={e=>setStopsMap(m=>({...m,[d.stopsKey]:e.target.value}))}
+                            style={{...S.input,width:60,display:"inline-block",padding:"2px 6px",fontSize:10}}/>
+                        </label>
+                      )}
                       {d.needsHours&&(
                         <span style={{marginLeft:8}}>
                           <input type="number" placeholder="hrs" min={0} step={0.5}
@@ -282,6 +308,7 @@ export default function StopProfit(p) {
                       )}
                     </div>
                   ))}
+                  {stopCrew.length>1&&<div style={{fontSize:9,color:"#999",marginTop:3}}>Stops are split evenly. Type each driver's stops to change it.</div>}
                   {todayDisp.length>0&&<div style={{fontSize:12,color:"#e8e4d8",marginTop:4,fontWeight:700}}>Total Driver Pay: {fmt$(dpAuto)}</div>}
                 </div>,
                 dpOvr.on,

@@ -86,10 +86,22 @@ export default function DataBackup(p) {
         const cy=yearTotals(currentYear);const ly=yearTotals(lastYear);
         const revChange=ly.rev>0?(((cy.rev-ly.rev)/ly.rev)*100).toFixed(1):null;
         const netChange=ly.net!==0?(((cy.net-ly.net)/Math.abs(ly.net))*100).toFixed(1):null;
-        const downloadJSON=()=>{const allData={exportDate:new Date().toISOString(),version:"ContractorOS-v10",revenue,expenses,drivers,vehicles,maintenance,compliance,contracts,incidents,brokers,loads,dispatches,payroll,fuelLog,invoices,odometer,tires,documents:documents.map(d=>({...d,fileData:undefined})),contacts};const blob=new Blob([JSON.stringify(allData,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=`ContractorOS_Backup_${new Date().toISOString().slice(0,10)}.json`;a.click();URL.revokeObjectURL(url);};
+        // Everything that is saved to the cloud, so nothing is left out when new screens are added.
+        const downloadJSON=()=>{const {documents:docs,...rest}=p.savedState;const allData={exportDate:new Date().toISOString(),version:"ContractorOS-v11",settings,segment,...rest,documents:docs.map(({fileData,...d})=>d)};const blob=new Blob([JSON.stringify(allData,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=`ContractorOS_Backup_${new Date().toISOString().slice(0,10)}.json`;a.click();URL.revokeObjectURL(url);};
+        const restore=(data)=>{
+          Object.entries(p.savedSetters).forEach(([name,setter])=>{
+            if(data[name]===undefined) return;
+            // Backups made before v11 don't say which documents have a file, so leave those alone.
+            if(name==="documents" && !data.version.includes("v11")) return;
+            setter(data[name]);
+          });
+          if(data.settings) setSettings(prev=>({...data.settings,subscriptionTier:prev.subscriptionTier,segment:prev.segment}));
+        };
+        const filesStored=documents.filter(d=>d.hasFile||d.fileData);
+        const clearFiles=()=>{filesStored.forEach(d=>p.deleteFile(d.id));setDocuments(list=>list.map(d=>({...d,fileData:null,fileSize:null,hasFile:false})));};
         const downloadCSV=(data,filename,cols)=>{if(!data.length)return;const header=cols.join(",");const rows=data.map(r=>cols.map(c=>`"${(r[c]||"").toString().replace(/"/g,'""')}"`).join(","));const blob=new Blob([[header,...rows].join("\n")],{type:"text/csv"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=filename;a.click();URL.revokeObjectURL(url);};
         const calcBytes=(arr)=>new Blob([JSON.stringify(arr)]).size;
-        const docFilesBytes=documents.reduce((s,d)=>s+(d.fileData?Math.round((d.fileData.length*3)/4):0),0);
+        const docFilesBytes=filesStored.reduce((s,d)=>s+(d.fileSize||0),0);
         const breakdowns=[
           {label:"Documents (files)",bytes:docFilesBytes,color:"#f59e0b"},
           {label:"Revenue / Expenses",bytes:calcBytes([...revenue,...expenses]),color:"#22c55e"},
@@ -98,23 +110,7 @@ export default function DataBackup(p) {
           {label:"Compliance",bytes:calcBytes(compliance),color:"#8888cc"},
         ].sort((a,b)=>b.bytes-a.bytes);
         const totalBytes=breakdowns.reduce((s,b)=>s+b.bytes,0)+calcBytes([...vehicles,...loads,...routes,...payroll,...fuelLog,...invoices,...odometer,...tires,...dispatches,...contacts,...hosLog,...incidents,...contracts,...brokers]);
-        const LS_MAX=5*1024*1024;
-        const usedPct=Math.min(100,(totalBytes/LS_MAX)*100);
-        const storColor=usedPct>85?"#ef4444":usedPct>65?"#f59e0b":"#22c55e";
         const fmtKB=(b)=>b<1024?`${b}B`:b<1024*1024?`${(b/1024).toFixed(1)}KB`:`${(b/1024/1024).toFixed(2)}MB`;
-        const lastCleanup=settings?.lastCleanupDate||null;
-        const doCleanup=(archiveMonths=12)=>{
-          const cutoff=new Date();cutoff.setMonth(cutoff.getMonth()-archiveMonths);
-          const cutStr=cutoff.toISOString().slice(0,10);
-          setRevenue(p=>p.filter(r=>r.date>=cutStr));
-          setExpenses(p=>p.filter(e=>e.date>=cutStr));
-          setMaintenance(p=>p.filter(m=>m.date>=cutStr));
-          setFuelLog(p=>p.filter(f=>f.date>=cutStr));
-          setOdometer(p=>p.filter(o=>o.date>=cutStr));
-          setDocuments(p=>p.map(d=>({...d,fileData:null,fileSize:null})));
-          setSettings(p=>({...p,lastCleanupDate:new Date().toISOString().slice(0,10)}));
-          showValidation("Cleanup complete — old records archived and uploaded files cleared.");
-        };
         return(
         <div style={{flex:1,overflowY:"auto",padding:24}}>
           <div style={{maxWidth:800,margin:"0 auto",animation:"fadeUp 0.3s ease"}}>
@@ -124,10 +120,7 @@ export default function DataBackup(p) {
             <div style={{...S.card,marginBottom:24,background:"#0a0f1a",border:"1px solid #1a1a3a"}}>
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
                 <div style={{fontFamily:"'Barlow Condensed',sans-serif",fontSize:18,fontWeight:700,color:"#e8e4d8"}}>Storage Usage</div>
-                <div style={{fontSize:12,color:storColor,fontFamily:"'Barlow Condensed',sans-serif",fontWeight:700}}>{fmtKB(totalBytes)} / 5MB</div>
-              </div>
-              <div style={{height:8,background:"#1a1a2a",borderRadius:4,marginBottom:16}}>
-                <div style={{height:"100%",width:`${usedPct}%`,background:storColor,borderRadius:4,transition:"width 0.4s"}}/>
+                <div style={{fontSize:12,color:"#22c55e",fontFamily:"'Barlow Condensed',sans-serif",fontWeight:700}}>{fmtKB(totalBytes)}</div>
               </div>
               <div style={{display:"flex",flexDirection:"column",gap:6}}>
                 {breakdowns.slice(0,5).map(b=>(
@@ -141,17 +134,12 @@ export default function DataBackup(p) {
                   </div>
                 ))}
               </div>
-              {usedPct>65&&<div style={{marginTop:12,fontSize:10,color:storColor,lineHeight:1.7}}>⚠ {usedPct>85?"Storage nearly full — run Data Cleanup or download a backup and clear browser data.":"Storage getting full — consider running Data Cleanup soon."}</div>}
             </div>
-            {/* Data Cleanup */}
+            {/* Uploaded files */}
             <div style={{...S.card,marginBottom:24,background:"#0a0f1a",border:"1px solid #1a1a3a"}}>
-              <div style={{fontFamily:"'Barlow Condensed',sans-serif",fontSize:18,fontWeight:700,color:"#e8e4d8",marginBottom:4}}>Data Cleanup</div>
-              <div style={{fontSize:11,color:"#999",marginBottom:14,lineHeight:1.7}}>Archive records older than 12 months and clear all uploaded file data (images/PDFs stored in browser). Document names and metadata are kept. <strong style={{color:"#888"}}>Export a backup before running.</strong></div>
-              {lastCleanup&&<div style={{fontSize:10,color:"#3a3a6a",marginBottom:10}}>Last cleanup: {fmtDate(lastCleanup)}</div>}
-              <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
-                <button className="hov" onClick={()=>{if(window.confirm("Archive records older than 12 months and clear all uploaded files from browser storage?\n\nDocument names/references are kept. Download a backup first."))doCleanup(12);}} style={{...S.btn,background:"#1a1a2a",border:"1px solid #3a3a6a",fontSize:11}}>Archive Old Records + Clear Files</button>
-                <button className="hov" onClick={()=>{if(window.confirm("Clear ONLY uploaded files from browser storage? Document names and all other data are kept."))setDocuments(p=>p.map(d=>({...d,fileData:null,fileSize:null})));}} style={{...S.btn,background:"#1a0808",border:"1px solid #3a1010",fontSize:11}}>Clear Uploaded Files Only</button>
-              </div>
+              <div style={{fontFamily:"'Barlow Condensed',sans-serif",fontSize:18,fontWeight:700,color:"#e8e4d8",marginBottom:4}}>Uploaded Files</div>
+              <div style={{fontSize:11,color:"#999",marginBottom:14,lineHeight:1.7}}>{filesStored.length} file{filesStored.length===1?"":"s"} stored. Your records are kept for as long as you use ContractorOS, so you have them for taxes and audits. You only need to remove files you no longer want.</div>
+              <button className="hov" onClick={()=>{if(window.confirm("Permanently delete ALL uploaded files? Document names and all other data are kept. This cannot be undone."))clearFiles();}} style={{...S.btn,background:"#1a0808",border:"1px solid #3a1010",color:"#fca5a5",fontSize:11}}>Delete All Uploaded Files</button>
             </div>
             {/* Year-over-year */}
             <div style={{...S.card,marginBottom:24,background:"#0d0d14",border:"1px solid #1a1a2a"}}>
@@ -183,11 +171,7 @@ export default function DataBackup(p) {
                   const data = JSON.parse(text);
                   if(!data.version?.includes("ContractorOS")) { alert("This doesn't look like a ContractorOS backup file."); return; }
                   if(!window.confirm("Restore this backup? This will replace ALL current data. Make sure to export a backup of your current data first.")) return;
-                  // Restore each data slice
-                  const restoreMap = {revenue:setRevenue,expenses:setExpenses,drivers:setDrivers,vehicles:setVehicles,maintenance:setMaintenance,compliance:setCompliance,contracts:setContracts,incidents:setIncidents,brokers:setBrokers,loads:setLoads,routes:setRoutes,payroll:setPayroll,fuelLog:setFuelLog,invoices:setInvoices,odometer:setOdometer,tires:setTires,contacts:setContacts,dispatches:setDispatches,hosLog:setHosLog};
-                  Object.entries(restoreMap).forEach(([key,setter])=>{ if(data[key]) setter(data[key]); });
-                  if(data.settings) setSettings(data.settings);
-                  if(data.segment) setSegment(data.segment);
+                  restore(data);
                   alert("✓ Backup restored successfully! Your data has been updated.");
                 } catch(err) { alert("Failed to read backup file. Make sure it's a valid ContractorOS JSON export."); }
                 e.target.value = "";
@@ -198,10 +182,10 @@ export default function DataBackup(p) {
             {/* Full backup */}
             <div style={{...S.card,marginBottom:20}}>
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
-                <div><div style={{fontFamily:"'Barlow Condensed',sans-serif",fontSize:18,fontWeight:700,color:"#e8e4d8"}}>Full Data Backup (JSON)</div><div style={{fontSize:11,color:"#999",marginTop:4}}>Exports all data — drivers, vehicles, compliance, finance, payroll, everything. Note: uploaded files are excluded to keep backup small.</div></div>
+                <div><div style={{fontFamily:"'Barlow Condensed',sans-serif",fontSize:18,fontWeight:700,color:"#e8e4d8"}}>Full Data Backup (JSON)</div><div style={{fontSize:11,color:"#999",marginTop:4}}>Every record and setting in ContractorOS. Uploaded files are not included, so download those from Documents.</div></div>
                 <button className="hov" onClick={downloadJSON} style={S.btn}>Download →</button>
               </div>
-              <div style={{padding:"10px 14px",background:"#0f0f0f",border:"1px solid #1e1e1e",borderRadius:5,fontSize:10,color:"#888",lineHeight:1.7}}>💡 <strong style={{color:"#aaa"}}>Tip:</strong> Save to Google Drive or Dropbox. If you clear browser cache, this is your only recovery option until cloud sync is added.</div>
+              <div style={{padding:"10px 14px",background:"#0f0f0f",border:"1px solid #1e1e1e",borderRadius:5,fontSize:10,color:"#888",lineHeight:1.7}}>💡 <strong style={{color:"#aaa"}}>Tip:</strong> Save it to Google Drive or Dropbox. Your data is in the cloud, and this copy protects you if something is deleted by mistake.</div>
             </div>
             {/* CSV exports */}
             <div style={{...S.card,marginBottom:20}}>

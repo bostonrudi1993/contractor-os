@@ -110,8 +110,8 @@ export default function Claims(p) {
             <input placeholder="Estimated Value ($)" type="number" value={claimForm.estimatedValue} onChange={e=>setClaimForm(p=>({...p,estimatedValue:e.target.value}))} style={{...S.input,marginBottom:8}}/>
             <input placeholder="Notes" value={claimForm.notes} onChange={e=>setClaimForm(p=>({...p,notes:e.target.value}))} style={{...S.input,marginBottom:8}}/>
             <button className="hov" onClick={()=>{
-              const drv=drivers.find(d=>d.id===claimForm.driverId);
-              setDamageClaims(p=>[{id:Date.now(),driverName:drv?.name||"",claimStatus:"Open",...claimForm},...p]);
+              const drv=drivers.find(d=>String(d.id)===String(claimForm.driverId));
+              setDamageClaims(p=>[{claimStatus:"Open",...claimForm,id:Date.now(),driverName:drv?.name||""},...p]);
               setClaimForm({date:new Date().toISOString().slice(0,10),driverId:"",customerAddress:"",deliveryType:"Appliance",itemDescription:"",damageDescription:"",estimatedValue:"",claimStatus:"Open",claimAmount:"",resolution:"",notes:""});
               setShowAddClaim(false);
             }} style={S.btn}>Save Claim</button>
@@ -145,7 +145,7 @@ export default function Claims(p) {
           </>}
           {claimsTab==="history"&&<>
             <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(160px,1fr))",gap:12,marginBottom:16}}>
-              <div style={S.card}><div style={{fontSize:11,color:"#888"}}>Total Claims YTD</div><div style={{fontSize:24,fontWeight:700,color:accent}}>{damageClaims.length}</div></div>
+              <div style={S.card}><div style={{fontSize:11,color:"#888"}}>Total Claims YTD</div><div style={{fontSize:24,fontWeight:700,color:accent}}>{damageClaims.filter(c=>c.date?.startsWith(String(new Date().getFullYear()))).length}</div></div>
               <div style={S.card}><div style={{fontSize:11,color:"#888"}}>Resolved</div><div style={{fontSize:24,fontWeight:700,color:"#22c55e"}}>{damageClaims.filter(c=>c.claimStatus==="Resolved").length}</div></div>
               <div style={S.card}><div style={{fontSize:11,color:"#888"}}>Denied</div><div style={{fontSize:24,fontWeight:700,color:"#ef4444"}}>{damageClaims.filter(c=>c.claimStatus==="Denied").length}</div></div>
             </div>

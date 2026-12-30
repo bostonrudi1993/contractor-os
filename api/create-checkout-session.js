@@ -8,7 +8,7 @@
 
 const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
 const { createClient } = require("@supabase/supabase-js");
-const { requireOrgMember, sendError, httpError } = require("./_lib/clerkAuth");
+const { requireOrgAdmin, sendError, httpError } = require("./_lib/clerkAuth");
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -44,7 +44,7 @@ module.exports = async function handler(req, res) {
     if (!priceId) throw httpError(400, "Unknown plan.");
 
     // Verifies the Clerk login and that this user belongs to this company.
-    await requireOrgMember(req, orgId);
+    await requireOrgAdmin(req, orgId);
 
     const { data: existing, error: readError } = await supabase
       .from("org_subscriptions")

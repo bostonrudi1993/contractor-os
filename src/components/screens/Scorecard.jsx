@@ -130,14 +130,10 @@ export default function Scorecard(p) {
 
         // Get this week's scorecard entry
         const thisWeek = scorecardData.find(s=>s.week===scorecardWeek)||{week:scorecardWeek};
-        const updateMetric = (key,val) => {
-          const existing = scorecardData.find(s=>s.week===scorecardWeek);
-          if(existing) {
-            setScorecardData(p=>p.map(s=>s.week===scorecardWeek?{...s,[key]:val}:s));
-          } else {
-            setScorecardData(p=>[{week:scorecardWeek,[key]:val},...p]);
-          }
-        };
+        const updateMetrics = (values) => setScorecardData(p=>p.some(s=>s.week===scorecardWeek)
+          ? p.map(s=>s.week===scorecardWeek?{...s,...values}:s)
+          : [{id:scorecardWeek,week:scorecardWeek,...values},...p]);
+        const updateMetric = (key,val) => updateMetrics({[key]:val});
 
         const overallScore = metrics.reduce((sum,m)=>{
           const val = parseFloat(thisWeek[m.key]||0);
@@ -180,7 +176,7 @@ export default function Scorecard(p) {
                       const resp=await p.authedFetch("/api/claude",{
                         method:"POST",
                         headers:{"Content-Type":"application/json"},
-                        body:JSON.stringify({orgId:p.organization?.id,model:"claude-haiku-4-5",max_tokens:500,base64Data:base64,mediaType:file.type,prompt:"This is an Amazon DSP weekly scorecard. Extract ALL metrics: DART, DCR, POD compliance, Contact Compliance, DNR rate, Customer Escalations, Mentor score, Seatbelt compliance, Speeding, Harsh Braking. Return ONLY a JSON object with snake_case keys and numeric values. No markdown, no code blocks."})
+                        body:JSON.stringify({orgId:p.organization?.id,model:"claude-haiku-4-5",max_tokens:500,base64Data:base64,mediaType:file.type,prompt:"This is an Amazon DSP weekly scorecard. Extract these metrics and return ONLY a JSON object with numeric values and exactly these keys, leaving out any that are not shown: dart (DART score), dcr (delivery completion rate), pod (photo on delivery), mentor (Mentor safety score), contactCompliance (contact compliance), attendanceRate (driver attendance). No markdown, no code blocks."})
                       });
                       const data=await resp.json();
                       if(!resp.ok||data.error){setScorecardImportError("API error: "+(data.error?.message||data.error||resp.status));setScorecardImporting(false);return;}
@@ -190,7 +186,8 @@ export default function Scorecard(p) {
                       catch{setScorecardImportError("Could not parse scorecard. Try a clearer image.");setScorecardImporting(false);return;}
                       setScorecardImportResult(parsed);
                       setScorecardImporting(false);
-                      Object.entries(parsed).forEach(([k,v])=>updateMetric(k,String(v)));
+                      const values=Object.fromEntries(Object.entries(parsed).filter(([k,v])=>metrics.some(m=>m.key===k)&&v!=null).map(([k,v])=>[k,String(v)]));
+                      updateMetrics(values);
                     }catch(err){setScorecardImportError("API error: "+err.message);setScorecardImporting(false);}
                   };
                   reader.readAsDataURL(file);

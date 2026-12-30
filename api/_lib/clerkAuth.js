@@ -42,16 +42,47 @@ async function getVerifiedUserId(req) {
 
 // Fast check for data calls: the signed login token already names the company the user is
 // working in. Only if it names a different one do we ask Clerk for the full list.
+//
+// Returns { userId, role, driverId }. An owner is recognised from the token alone. Everyone
+// else is looked up in Clerk each time, so a role change takes effect immediately.
 async function requireOrgAccess(req, orgId) {
   if (!orgId) throw httpError(400, "Missing company ID.");
   const claims = await getVerifiedClaims(req);
   const activeOrg = claims.org_id || (claims.o && claims.o.id);
-  if (activeOrg === orgId) return claims.sub;
-  return requireOrgMember(req, orgId);
+  const tokenRole = claims.org_role || (claims.o && claims.o.rol);
+  if (activeOrg === orgId && (tokenRole === "org:admin" || tokenRole === "admin")) {
+    return { userId: claims.sub, role: "owner", driverId: "" };
+  }
+  const membership = await findMembership(req, orgId);
+  return { userId: claims.sub, ...accessFor(membership) };
+}
+
+// Works out what a member may do. Anyone who has not been made a manager is treated as a
+// driver, so a new invite never sees more than it should. Keep in step with src/App.jsx.
+function accessFor(membership) {
+  const meta = membership.publicMetadata || {};
+  if (membership.role === "org:admin") return { role: "owner", driverId: "" };
+  if (meta.role === "manager") return { role: "manager", driverId: "" };
+  return { role: "driver", driverId: meta.driverId ? String(meta.driverId) : "" };
+}
+
+// Owners and managers only.
+async function requireStaff(req, orgId) {
+  const access = await requireOrgAccess(req, orgId);
+  if (access.role === "driver") throw httpError(403, "Drivers can't do this. Ask your company owner.");
+  return access;
 }
 
 // Verifies the login AND that this user is a member of the given company.
 async function requireOrgMember(req, orgId, adminOnly = false) {
+  const membership = await findMembership(req, orgId);
+  if (adminOnly && membership.role !== "org:admin") {
+    throw httpError(403, "Only the company owner can do this.");
+  }
+  return getVerifiedUserId(req);
+}
+
+async function findMembership(req, orgId) {
   if (!orgId) throw httpError(400, "Missing company ID.");
   const userId = await getVerifiedUserId(req);
 
@@ -65,10 +96,19 @@ async function requireOrgMember(req, orgId, adminOnly = false) {
     (m) => m.organization && m.organization.id === orgId
   );
   if (!membership) throw httpError(403, "You are not a member of this company.");
-  if (adminOnly && membership.role !== "org:admin") {
-    throw httpError(403, "Only the company owner can do this.");
+  return membership;
+}
+
+// Everyone in the company.
+async function listMembers(orgId) {
+  const members = [];
+  for (let offset = 0; ; offset += 100) {
+    const page = await clerk.organizations.getOrganizationMembershipList({
+      organizationId: orgId, limit: 100, offset,
+    });
+    members.push(...page.data);
+    if (page.data.length < 100) return members;
   }
-  return userId;
 }
 
 const requireOrgAdmin = (req, orgId) => requireOrgMember(req, orgId, true);
@@ -98,4 +138,6 @@ function sendError(res, err) {
     .json({ error: err.message || "Something went wrong." });
 }
 
-module.exports = { requireOrgMember, requireOrgAccess, requireOrgAdmin, requireUserEmail, requireAppOwner, sendError, httpError };
+module.exports = {
+  clerk, accessFor, listMembers, requireStaff, requireOrgMember, requireOrgAccess, requireOrgAdmin, requireUserEmail, requireAppOwner, sendError, httpError,
+};

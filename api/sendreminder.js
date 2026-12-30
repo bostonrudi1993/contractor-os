@@ -44,13 +44,21 @@ module.exports = async function handler(req, res) {
   }
 
   const { to, companyName, urgentItems, alertEmail, orgId } = req.body || {};
-  try { await clerkAuth.requireOrgMember(req, orgId); } catch (err) { return clerkAuth.sendError(res, err); }
+  try { await clerkAuth.requireStaff(req, orgId); } catch (err) { return clerkAuth.sendError(res, err); }
 
   if (!to && !alertEmail) {
     return res.status(400).json({ error: "No recipient email provided" });
   }
 
   const recipient = to || alertEmail;
+
+  // Only to people in the company, so this can't be used to email strangers.
+  let members;
+  try { members = await clerkAuth.listMembers(orgId); } catch (err) { return clerkAuth.sendError(res, err); }
+  const known = members.map((m) => (m.publicUserData?.identifier || "").toLowerCase());
+  if (!known.includes(String(recipient).trim().toLowerCase())) {
+    return res.status(403).json({ error: "Reminders can only go to people in your company. Invite this person first." });
+  }
 
   const allowed = await checkAndIncrementRateLimit(recipient);
   if (!allowed) return res.status(429).json({ error: "Rate limit: max 2 emails per day per user" });
@@ -60,6 +68,9 @@ module.exports = async function handler(req, res) {
     .slice(0, 10)
     .map(item => `• ${item.label} — ${item.days < 0 ? `OVERDUE ${Math.abs(item.days)} days` : item.days === 0 ? "DUE TODAY" : `Due in ${item.days} days`}`)
     .join("\n");
+
+  // Names come from people's typing, so stop them from being read as HTML.
+  const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
   const html = `
 <!DOCTYPE html>
@@ -86,14 +97,14 @@ module.exports = async function handler(req, res) {
 <body>
   <div class="wrapper">
     <div class="logo">CONTRACTOR<span>OS</span></div>
-    <div class="subtitle">Compliance Alert — ${companyName || "Your Fleet"}</div>
+    <div class="subtitle">Compliance Alert — ${esc(companyName) || "Your Fleet"}</div>
     
     <div class="alert-box">
       <div class="alert-title">⚠ ${(urgentItems || []).length} Compliance Item${(urgentItems || []).length !== 1 ? "s" : ""} Need Attention</div>
       <div class="alert-sub">The following items are expiring soon or are already overdue.</div>
       ${(urgentItems || []).slice(0, 10).map(item => `
         <div class="item ${item.days < 0 ? "overdue" : item.days <= 14 ? "soon" : ""}">
-          ${item.label} — ${item.days < 0 ? `OVERDUE ${Math.abs(item.days)}d` : item.days === 0 ? "DUE TODAY" : `Due in ${item.days} days`}
+          ${esc(item.label)} — ${item.days < 0 ? `OVERDUE ${Math.abs(item.days)}d` : item.days === 0 ? "DUE TODAY" : `Due in ${item.days} days`}
         </div>
       `).join("")}
     </div>

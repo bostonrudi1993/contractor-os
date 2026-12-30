@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { debtCoverage, lastMonthKeys } from "../../money.js";
 
 const fmt$ = n => `$${(n||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}`;
 const fmtPct = n => `${(n||0).toFixed(1)}%`;
@@ -143,7 +144,7 @@ export default function LenderReport(p) {
     const cashRunway = avg3Exp>0?cashReserve/avg3Exp:0;
     const cashRunwayColor = cashRunway>=3?"#22c55e":cashRunway>=1?"#f59e0b":"#ef4444";
 
-    const dscr = monthlyFixed>0?(avg3Rev-avg3Exp)/monthlyFixed:0;
+    const dscr = debtCoverage({monthlyNet:avg3Rev-avg3Exp, monthlyFixed, expenses, monthKeys:lastMonthKeys(3)});
     const dscrColor = dscr>=1.25?"#22c55e":dscr>=1.0?"#f59e0b":"#ef4444";
     const dscrMsg = dscr>=1.25?"✓ Meets lender minimum (1.25x)":dscr>=1.0?"⚠ Below typical 1.25x minimum":"✗ Expenses exceed income";
 
@@ -292,7 +293,7 @@ export default function LenderReport(p) {
             </div>
           </div>
           <div style={{fontSize:10,color:"#999",marginTop:8,lineHeight:1.6,padding:"8px 12px",background:"#0f0f0f",borderRadius:4}}>
-            Debt Service Coverage Ratio shows how many times your income covers your debt payments. Most lenders require 1.25x minimum.
+            Debt Service Coverage Ratio shows how many times your income covers your debt payments. Most lenders require 1.25x minimum. Truck payments, insurance and loans you also logged as expenses are counted only once.
           </div>
         </div>
 
@@ -345,7 +346,7 @@ export default function LenderReport(p) {
   }
 
   function renderBalance() {
-    const arTotal = invoices.filter(inv=>inv.status!=="paid").reduce((s,inv)=>s+parseFloat(inv.amount||0),0);
+    const arTotal = invoices.filter(inv=>!["paid","void"].includes(inv.status)).reduce((s,inv)=>s+parseFloat(inv.amount||0),0);
     const cashAmt = parseFloat(settings.cashReserve||0);
     const fixedAssetsTotal = assetsList.reduce((s,a)=>s+parseFloat(a.currentValue||0),0);
     const totalCurrentAssets = cashAmt+arTotal;
@@ -507,7 +508,7 @@ export default function LenderReport(p) {
   }
 
   function renderAging() {
-    const unpaidInvoices = invoices.filter(inv=>inv.status!=="paid");
+    const unpaidInvoices = invoices.filter(inv=>!["paid","void"].includes(inv.status));
     const agingBuckets = [{label:"Current (0-30)",min:0,max:30,color:"#22c55e"},{label:"31-60 Days",min:31,max:60,color:"#f59e0b"},{label:"61-90 Days",min:61,max:90,color:"#f97316"},{label:"90+ Days",min:91,max:Infinity,color:"#ef4444"}];
     const getDays = inv => {
       const d = inv.issueDate||inv.dueDate;

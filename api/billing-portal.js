@@ -1,10 +1,10 @@
 // api/billing-portal.js
 // Opens Stripe's customer portal so a company can update its card, change plan, or cancel.
-// POST { orgId }   (requires a signed-in member of that company)
+// POST { orgId }   (company owner only)
 
 const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
 const { createClient } = require("@supabase/supabase-js");
-const { requireOrgMember, sendError, httpError } = require("./_lib/clerkAuth");
+const { requireOrgAdmin, sendError, httpError } = require("./_lib/clerkAuth");
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -23,7 +23,7 @@ module.exports = async function handler(req, res) {
 
   try {
     const { orgId } = req.body || {};
-    await requireOrgMember(req, orgId);
+    await requireOrgAdmin(req, orgId);
 
     const { data: row, error } = await supabase
       .from("org_subscriptions")

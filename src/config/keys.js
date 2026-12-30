@@ -15,7 +15,7 @@ export const KEYS = {
   deadMilesLog: "cos_dead_miles_log", loadHistory: "cos_load_history", whiteGloveLog: "cos_white_glove_log",
   calloutLog: "cos_callout_log", damageClaims: "cos_damage_claims", fuelCardImports: "cos_fuel_card_imports",
   assetsList: "cos_assets_list", debtList: "cos_debt_list", payablesList: "cos_payables_list",
-  healthScoreHistory: "cos_health_history",
+  healthScoreHistory: "cos_health_history", scorecardData: "cos_scorecard",
 };
 
 export const stor = {

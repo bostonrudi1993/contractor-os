@@ -109,7 +109,7 @@ export default function Contracts(p) {
                 <button className="hov" onClick={()=>{
                   const totalCost=(parseFloat(bidForm.estimatedFuelCost||0)+parseFloat(bidForm.estimatedLaborCost||0)+parseFloat(bidForm.estimatedVehicleCost||0));
                   const netAnnual=parseFloat(bidForm.bidAmount||0)-totalCost;
-                  setBidTracker(p=>[{id:Date.now(),estimatedTotalCost:totalCost,estimatedNetAnnual:netAnnual,...bidForm},...p]);
+                  setBidTracker(p=>[{...bidForm,id:Date.now(),estimatedTotalCost:totalCost,estimatedNetAnnual:netAnnual},...p]);
                   setBidForm({routeId:"",routeDescription:"",bidSubmittedDate:"",bidAmount:"",estimatedMilesPerYear:"",estimatedFuelCost:"",estimatedLaborCost:"",estimatedVehicleCost:"",estimatedTotalCost:"",estimatedNetAnnual:"",awardStatus:"Pending",awardDate:"",actualCostAfter30Days:"",actualCostAfter60Days:"",lessonLearned:"",notes:""});
                   setShowBidAdd(false);
                 }} style={S.btn}>Save Bid</button>

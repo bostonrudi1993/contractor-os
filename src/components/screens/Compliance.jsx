@@ -1,3 +1,4 @@
+import { filingStatus } from "../../filings.js";
 // Compliance screen
 export default function Compliance(p) {
   const {
@@ -142,9 +143,10 @@ export default function Compliance(p) {
                   <div style={{display:"flex",flexDirection:"column",gap:0}}>
                     {filings.map((filing,i)=>{
                       const isEditing = editFilingId===filing.id;
+                      const status = filingStatus(filing);
                       const isFiled = !!filing.filedDate;
-                      const statusColor = isFiled?"#22c55e":"#f59e0b";
-                      const statusLabel = isFiled?"Filed":"Pending";
+                      const statusColor = status==="Filed"?"#22c55e":status==="Overdue"?"#ef4444":"#f59e0b";
+                      const statusLabel = status==="Pending"&&isFiled?"Due again":status;
                       return (
                         <div key={filing.id} style={{borderTop:i>0?"1px solid #14141e":"none",padding:"12px 0"}}>
                           {isEditing&&canEdit()?(
@@ -179,7 +181,7 @@ export default function Compliance(p) {
                                 <div style={{fontSize:10,color:"#3a3a5a",marginBottom:isFiled?4:0}}>{filing.notes}</div>
                                 {isFiled&&(
                                   <div style={{display:"flex",gap:12,flexWrap:"wrap"}}>
-                                    <span style={{fontSize:10,color:"#22c55e"}}>✓ Filed: {new Date(filing.filedDate).toLocaleDateString()}</span>
+                                    <span style={{fontSize:10,color:"#22c55e"}}>✓ {status==="Filed"?"Filed":"Last filed"}: {fmtDate(filing.filedDate)}</span>
                                     {filing.confirmationNum&&<span style={{fontSize:10,color:"#999"}}>Ref: {filing.confirmationNum}</span>}
                                     {filing.filedNotes&&<span style={{fontSize:10,color:"#999",fontStyle:"italic"}}>"{filing.filedNotes}"</span>}
                                   </div>
@@ -192,7 +194,7 @@ export default function Compliance(p) {
                                 </div>
                                 {canEdit()&&(
                                   <button onClick={()=>{setEditFilingId(filing.id);setEditFilingForm({...filing});}} style={{background:"transparent",border:`1px solid ${accent}33`,color:accent,cursor:"pointer",fontSize:9,padding:"3px 8px",borderRadius:3,fontFamily:"'DM Mono',monospace",whiteSpace:"nowrap"}}>
-                                    {isFiled?"Update":"Mark Filed"}
+                                    {status==="Filed"?"Update":"Mark Filed"}
                                   </button>
                                 )}
                               </div>
