@@ -5,7 +5,7 @@ import { isLinkedExpense } from "../../money.js";
 import { filingStatus } from "../../filings.js";
 import { merge } from "../../merge.js";
 import { addDays, cents, leftOn, money as fromCents, paysByStop, planOf, planText } from "../../paySheet.js";
-import { runOf, setCrew, setRun, lastCrewDay, copyCrews, syncPayDays, truckMiles, nextService, renameIn, papersOf, setPapers } from "../../crew.js";
+import { runOf, setCrew, setRun, lastCrewDay, copyCrews, keptPay, syncPayDays, truckMiles, nextService, renameIn, papersOf, setPapers } from "../../crew.js";
 import { Icon, Text, Num, Choice, Sheet } from "./ui.jsx";
 import { STANDBY, drives, withHelp } from "../../routeDay.js";
 import routePages from "./RoutePages.jsx";
@@ -98,6 +98,7 @@ export default function SimplePages(p) {
   const [show, setShow] = useState("all");
   const [open, setOpen] = useState(null); // the panel on screen: { form, ... }
   const [toast, setToast] = useState(null);
+  const [kept, setKept] = useState([]); // pay days to ask about, after a run was taken off Done
   const pushed = useRef(0);
   useEffect(() => {
     if (!toast) return;
@@ -137,6 +138,7 @@ export default function SimplePages(p) {
     const sync = (sheet) => syncPayDays(sheet, payroll, forPay, D, crew, rt, byStops);
     const added = sync(paySheet).length - paySheet.length;
     change({ dispatches: fn, paySheet: sync, ...also }, typeof text === "function" ? text(added) : text);
+    if (!locked("payroll")) setKept(keptPay(sync(paySheet), payroll, withHelp(dispatches), forPay, D, crew, rt));
   };
   const paidOnStops = (d) => !!d && planOf(d, byStops).kind !== "day";
   // What to say when a truck or route is marked Done, or taken back.
@@ -677,6 +679,7 @@ export default function SimplePages(p) {
         {page && !locked(screen) && <button className="main sx-add" onClick={() => setOpen({ form: "add" })}><Icon name="add" />Add</button>}
         {toast && <div className="sx-toast" role="status"><span>{toast.text}</span>{toast.undo && <button onClick={() => { toast.undo(); setToast(null); }}>Undo</button>}</div>}
         {open && Forms()}
+        {kept.length > 0 && <KeptPay rows={kept} near={near} onClose={() => setKept([])} onRemove={(ids) => change({ paySheet: (s) => s.filter((r) => !ids.includes(r.id)) }, "Removed from the pay sheet")} />}
       </div>
     </div>
   );
@@ -709,6 +712,21 @@ function PersonForm({ az, us, otr, byStops, d, name, payText, onSave, onClose, c
       {pay === "extra" && <div className="acts"><Num name="after" label="Stops the day covers" value={plan.after ?? ""} /><Num name="extra" label="Each stop after" value={plan.extra ?? ""} /></div>}
       <Text name="phone" label="Phone" type="tel" value={d?.phone} />
       {children}
+    </Sheet>
+  );
+}
+
+// Pay that a person typed is never removed without asking.
+function KeptPay({ rows, near, onRemove, onClose }) {
+  const [one] = rows, many = rows.length > 1, day = (d) => near(d).replace(/^(Today|Tomorrow|Yesterday)$/, (m) => m.toLowerCase());
+  return (
+    <Sheet title={many ? "Some pay is still on the sheet" : `${one.name} still has ${$(one.rate)}`} save="Remove it" cancel="Keep it" onClose={onClose} onSave={(f) => {
+      const ids = many ? rows.filter((r) => f.all("rows").includes(r.id)).map((r) => r.id) : [one.id];
+      if (!ids.length) return "Tap whose pay to remove, or tap Keep it.";
+      onRemove(ids);
+    }}>
+      <p>{many ? "These amounts were" : "This amount was"} changed by hand, so {many ? "they stay" : "it stays"} on the pay sheet for {day(one.date)} even though the work is no longer marked done.</p>
+      {many ? <Choice name="rows" many label="Remove pay for" options={rows.map((r) => [r.id, r.name, [$(r.rate), r.note].filter(Boolean).join(", ")])} /> : one.note && <p className="dim">Note: {one.note}</p>}
     </Sheet>
   );
 }

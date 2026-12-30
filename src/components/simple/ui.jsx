@@ -51,7 +51,7 @@ export const Choice = ({ name, label, options, value = [], many, onPick }) => (
 );
 
 // The panel that slides up. onSave gets the typed values and returns an error message, or nothing when it saved.
-export function Sheet({ title, save = "Save", onSave, onClose, children }) {
+export function Sheet({ title, save = "Save", cancel = "Cancel", onSave, onClose, children }) {
   const ref = useRef(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -71,7 +71,7 @@ export function Sheet({ title, save = "Save", onSave, onClose, children }) {
         {children}
         {error && <p className="bad" role="alert">{error}</p>}
         <div className="acts">
-          <button type="button" onClick={onClose}>Cancel</button>
+          <button type="button" onClick={onClose}>{cancel}</button>
           {onSave && <button className="main" disabled={busy}>{busy ? "Saving…" : save}</button>}
         </div>
       </form>
