@@ -9,15 +9,18 @@ import { runOf, setCrew, setRun, lastCrewDay, copyCrews, syncPayDays, truckMiles
 import { Icon, Text, Num, Choice, Sheet } from "./ui.jsx";
 import { STANDBY, drives, withHelp } from "../../routeDay.js";
 import routePages from "./RoutePages.jsx";
+import loadPages from "./LoadPages.jsx";
 
 // The simple version of the app: five pages and one Add button, made for a phone.
-// Used by Lowe's / Home Depot, FedEx Ground, Amazon and USPS contractors. What only the last three have is in RoutePages.jsx and TripPages.jsx.
+// Used by every contractor type. What only FedEx Ground, Amazon and USPS contractors have is in RoutePages.jsx and TripPages.jsx,
+// and what only owner-operators have is in LoadPages.jsx.
 // It reads and writes the same data as the older pages, so nothing has to be typed in twice.
 // The older pages are still there, under More.
 
 // Each page and the older page it belongs with. The plan and role rules are written for the older names.
-export const SIMPLE_PAGES = { dashboard: "dashboard", people: "drivers", trucks: "fleet", money: "finance", damages: "claims", check: "settlement", score: "scorecard", late: "dispatch", more: "dashboard" };
+export const SIMPLE_PAGES = { dashboard: "dashboard", people: "drivers", trucks: "fleet", money: "finance", damages: "claims", check: "settlement", score: "scorecard", late: "dispatch", loads: "dispatch", calc: "dashboard", more: "dashboard" };
 const TABS = [["dashboard", "Today", "today"], ["people", "People", "people"], ["trucks", "Trucks", "trucks"], ["money", "Money", "money"], ["more", "More", "more"]];
+const TABS_OTR = TABS.map((t) => (t[0] === "people" ? ["loads", "Loads", "load"] : t)); // People is under More
 const MORE = [
   ["Work", [["damages", "Damages", "Broken items, photos and who pays"], ["dispatch", "Run history", "Past runs and the delivery checklist"], ["routes", "Routes", "Pay, stops and profit for each route"], ["stopprofit", "Profit per day", "What a day of stops earned"], ["contracts", "Contracts", "Renewal dates and terms"], ["contacts", "Phone book", "Stores, shops, insurance"]]],
   ["Money and pay", [["payroll", "Weekly pay sheet", "Days, deductions, pay history"], ["invoices", "Invoices", "Who still owes you"], ["finance", "Full money records", "Monthly totals and spreadsheet import"]]],
@@ -39,7 +42,12 @@ const MORE_USPS = MORE_FEDEX.map(([title, list]) => [title, title === "Work" ? [
   ["check", "USPS pay check", "Contract pay and extra trips owed"], ["late", "Late trips", "Reasons, late slips and answers to USPS"], ["scorecard", "Scorecard", "Weekly numbers for your company"],
   ...list.slice(1).filter(([id]) => id !== "driverschedule" && id !== "stopprofit").map((x) => (x[0] === "routes" ? ["routes", "Routes", "Profit and older trip sheets"] : x[0] === "contracts" ? ["contracts", "Contracts and bids", "Renewal dates and routes you bid on"] : x[0] === "contacts" ? ["contacts", "Phone book", "Post offices, shops, insurance"] : x)),
 ] : list]);
-export const SIMPLE_NAMES = Object.fromEntries([["scorecard", "Scorecard"], ...[...MORE, ...MORE_USPS, ...MORE_FEDEX].flatMap(([, l]) => l.map(([id, name]) => [id, name]))]);
+// Owner-operators haul loads for brokers. People is here, because most drive the truck themselves.
+const MORE_OTR = MORE.map(([title, list]) => [title, title === "Work" ? [
+  ["people", "People", "You and anyone who drives for you"], ["check", "Broker pay check", "What brokers should pay against what they paid"], ["boards", "Load boards", "Links to the boards you use"],
+  ["brokers", "Brokers", "Ratings, notes and who to avoid"], ["contacts", "Phone book", "Shops, insurance and others"], ["analyze", "AI load review", "A second opinion on a load"], ["deadmiles", "Empty miles", "Your older empty miles log"], ["dispatch", "Run history", "Every load and run"],
+] : list]);
+export const SIMPLE_NAMES = Object.fromEntries([["scorecard", "Scorecard"], ...[...MORE, ...MORE_OTR, ...MORE_USPS, ...MORE_FEDEX].flatMap(([, l]) => l.map(([id, name]) => [id, name]))]);
 
 const TRUCK_PAPERS = [["insuranceExpiry", "Insurance"], ["registration", "Registration"], ["dotInspection", "Inspection"], ["ifta", "Fuel tax (IFTA)"], ["irp", "Plates (IRP)"]];
 const PERSON_PAPERS = [["cdlExpiry", "License"], ["medCardExpiry", "Medical card"], ["mvrDue", "Driving record check"], ["drugTest", "Drug test"], ["annualReview", "Yearly review"]];
@@ -62,15 +70,15 @@ const due = (d) => {
   return { text: `Good until ${fmt(d, { month: "short", day: "numeric", year: "numeric" })}`, tone: "dim" };
 };
 const isHelper = (p) => !drives(p);
-const jobOf = (p) => (["Helper", "Dispatcher", "Backup driver", STANDBY].includes(p.job) ? p.job : "Driver");
+const jobOf = (p) => (["Owner", "Helper", "Dispatcher", "Backup driver", STANDBY].includes(p.job) ? p.job : "Driver");
 const isOpen = (c) => !["Resolved", "Denied"].includes(c.claimStatus);
 const claimCost = (c) => (c.claimAmount !== "" && c.claimAmount != null ? amount(c.claimAmount) : c.estimatedValue !== "" && c.estimatedValue != null ? amount(c.estimatedValue) : null);
 
-const shrink = (file) => new Promise((ok, no) => {
+const shrink = (file, max = 1200) => new Promise((ok, no) => {
   const url = URL.createObjectURL(file), img = new Image();
   img.onerror = () => { URL.revokeObjectURL(url); no(new Error("unreadable")); };
   img.onload = () => {
-    const s = Math.min(1, 1200 / Math.max(img.width, img.height)), c = document.createElement("canvas");
+    const s = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement("canvas");
     c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
     c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
     URL.revokeObjectURL(url); ok(c.toDataURL("image/jpeg", 0.75));
@@ -80,10 +88,10 @@ const shrink = (file) => new Promise((ok, no) => {
 
 export default function SimplePages(p) {
   const { screen, subScreen, go, locked, children, compliance, drivers, maintenance, fuelLog, odometer, expenses, revenue, dispatches, paySheet, payroll, damageClaims, invoices, contracts, filings, documents, settings, isOwner, currentTier } = p;
-  const az = p.segment === "amazon", fx = p.segment === "fedex", us = p.segment === "usps", rt = fx || az || us; // rt: works by routes or trips, not by crews on trucks
+  const az = p.segment === "amazon", fx = p.segment === "fedex", us = p.segment === "usps", otr = p.segment === "otr", rt = fx || az || us; // rt: works by routes or trips, not by crews on trucks
   const vans = (text) => (az ? text.replace(/truck/g, "van").replace(/Truck/g, "Van") : text);
   const byStops = paysByStop(p.segment);
-  const hasDamages = !rt && !locked("damages");
+  const hasDamages = !rt && !otr && !locked("damages");
   const today = isoDate();
   const [picked, setPicked] = useState(null); // a day chosen with the arrows. Empty means today, also after midnight.
   const [range, setRange] = useState(30);
@@ -206,7 +214,7 @@ export default function SimplePages(p) {
     });
     if (!locked("contracts")) contracts.filter((c) => c.status !== "expired").forEach((c) => add(`${c.name}, contract`, c.renewalDate, ["contracts"]));
     filings.filter((f) => filingStatus(f) === "Overdue").forEach((f) => list.push({ n: -1, label: f.name, text: "Overdue", tone: "bad", to: ["compliance"] }));
-    if (rt) list.push(...special.attention());
+    if (special) list.push(...special.attention());
     const n = damageClaims.filter(isOpen).length;
     if (n && hasDamages) list.push({ n: 20, label: `${n} open ${n === 1 ? "damage" : "damages"}`, text: "Not settled", tone: "warn", to: ["damages"] });
     return list.sort((a, b) => a.n - b.n);
@@ -272,15 +280,16 @@ export default function SimplePages(p) {
   const Locked = ({ what, id }) => <div className="card"><strong>{what} are part of the Fleet plan</strong><button onClick={() => p.onLocked(id)}>See the plans</button></div>;
 
   // ── People ──
-  const payText = (d) => (d.payType === "per_day" ? (amount(d.payRate) > 0 ? planText(planOf(d, byStops)) : "No daily pay yet") : byStops && d.payType === "per_stop" && amount(d.payRate) > 0 ? planText(planOf(d, true)) : `Paid ${{ per_mile: "by the mile", per_stop: "by the stop", percentage: "a share", hourly: "by the hour", salary: "a salary" }[d.payType] || "another way"}`);
+  const payText = (d) => (otr && d.payType === "per_day" && !(amount(d.payRate) > 0) ? "Not on the pay sheet" : d.payType === "per_mile" && amount(d.payRate) > 0 ? `$${amount(d.payRate)} a mile` : d.payType === "per_day" ? (amount(d.payRate) > 0 ? planText(planOf(d, byStops)) : "No daily pay yet") : byStops && d.payType === "per_stop" && amount(d.payRate) > 0 ? planText(planOf(d, true)) : `Paid ${{ per_mile: "by the mile", per_stop: "by the stop", percentage: "a share", hourly: "by the hour", salary: "a salary" }[d.payType] || "another way"}`);
   const People = () => {
     const here = drivers.filter((d) => d.status !== "terminated"), gone = drivers.filter((d) => d.status === "terminated");
     const loose = compliance.drivers.filter((c) => !drivers.some((d) => papersOf(d, compliance.drivers) === c));
     return (
       <>
+        {otr && <div><button onClick={() => go("more")}>‹ More</button></div>}
         <div className="row"><h1>People</h1><button onClick={() => setOpen({ form: "person" })}>Add a person</button></div>
         {rt && here.length > 0 && <div className="seg" style={{ maxWidth: 320 }}>{[[null, "List"], ["week", "Week"]].map(([id, text]) => <button key={text} aria-pressed={(subScreen === "week" ? "week" : null) === id} onClick={() => go("people", id)}>{text}</button>)}</div>}
-        {!here.length && <p className="dim">Nobody yet. Add the people who {rt ? "drive for you" : "drive and help on your trucks"}.</p>}
+        {!here.length && <p className="dim">Nobody yet. Add the people who {rt || otr ? "drive for you" : "drive and help on your trucks"}.</p>}
         {rt && subScreen === "week" ? special.Week() : <><div className="grid">{here.map((d) => {
           const owes = owesOf(d.id).reduce((s, x) => s + x.left, 0);
           return (
@@ -298,7 +307,7 @@ export default function SimplePages(p) {
     );
   };
   const Person = ({ d }) => {
-    const week = Array.from({ length: 7 }, (_, i) => addDays(today, -i)).map((day) => [day, withHelp(dispatches).filter((r) => r.date === day && r.status !== "cancelled" && eq(r.driverId, d.id)).map((r) => (rt && r.routeName) || r.vehicleName || r.routeName || "Run")]);
+    const week = Array.from({ length: 7 }, (_, i) => addDays(today, -i)).map((day) => [day, withHelp(dispatches).filter((r) => r.date === day && r.status !== "cancelled" && eq(r.driverId, d.id)).map((r) => (rt && r.routeName) || (otr && r.destination && `${r.origin} to ${r.destination}`) || r.vehicleName || r.routeName || "Run")]);
     const worked = (day) => paySheet.some((r) => r.type === "day" && r.date === day && eq(r.driverId, d.id));
     const owes = owesOf(d.id), claims = damageClaims.filter((c) => crewIds(c).includes(String(d.id)));
     const tel = (d.phone || "").replace(/[^\d+]/g, "");
@@ -382,10 +391,10 @@ export default function SimplePages(p) {
         <div className="two">
           <section className="stack">
             <div className="card"><p className="dim">{net < 0 ? "Short" : "Left over"} in the last {range === 365 ? "year" : `${range} days`}</p><div className={`num huge ${net < 0 ? "bad" : ""}`}>{$(net)}</div><p>{$(came)} came in, {$(went)} went out</p></div>
-            {rt && special.MoneyCard()}
+            {special?.MoneyCard()}
             {went > 0 && <div className="card"><h2>Where it went</h2><div className="bars">{cats.flatMap(([k, n]) => [<span key={k}>{k}</span>, <div key={k + 1} className="meter"><i style={{ width: `${(n / went) * 100}%` }} /></div>, <span key={k + 2}>{$(n)}</span>])}</div></div>}
             {!locked("payroll") && <button onClick={() => go("payroll")}>Open the weekly pay sheet</button>}
-            {waiting.length > 0 && !locked("invoices") && <button onClick={() => go("invoices")}>{waiting.length} unpaid {waiting.length === 1 ? "invoice" : "invoices"}, {$(add(waiting))}</button>}
+            {waiting.length > 0 && !otr && !locked("invoices") && <button onClick={() => go("invoices")}>{waiting.length} unpaid {waiting.length === 1 ? "invoice" : "invoices"}, {$(add(waiting))}</button>}
           </section>
           <section className="stack">
             <div className="acts"><button className="main" onClick={() => setOpen({ form: "in" })}>Money in</button><button onClick={() => setOpen({ form: "out" })}>Money out</button></div>
@@ -414,7 +423,7 @@ export default function SimplePages(p) {
   const More = () => (
     <>
       <h1>More</h1>
-      <div className="grid">{(us ? MORE_USPS : az ? MORE_AMAZON : fx ? MORE_FEDEX : MORE).map(([title, list]) => (
+      <div className="grid">{(otr ? MORE_OTR : us ? MORE_USPS : az ? MORE_AMAZON : fx ? MORE_FEDEX : MORE).map(([title, list]) => (
         <section className="stack" key={title}><h2>{title}</h2><ul className="li">{list.filter(([id]) => !p.hidden(id)).map(([id, name, text]) => (
           <li key={id}><button className="chev" onClick={() => (locked(id) ? p.onLocked(id) : go(id))}><span style={{ flex: 1 }}><strong>{name}</strong><span className="dim">{locked(id) ? "Not in your plan yet" : text}</span></span></button></li>
         ))}</ul></section>
@@ -433,10 +442,10 @@ export default function SimplePages(p) {
     // Miles typed with fuel or a repair only move the truck forward. "Update miles" can also correct a mistake.
     const bump = (name, n) => (c) => ({ ...c, trucks: c.trucks.map((t) => (t.name === name && n > (truckMiles(t, logs) ?? -1) ? { ...t, miles: n } : t)) });
 
-    const own = rt && special.form();
+    const own = special?.form();
     if (own) return own;
     if (o.form === "add") return (
-      <Sheet title="What do you want to add?" onClose={close}><div className="pick">{[...(rt ? [us ? ["extra", "Extra trip", "route", "dispatch"] : ["route", "Route", "route", "dispatch"]] : []), ["fuel", "Fuel", "fuel"], ["repair", "Repair", "repair"], ["damage", "Damage", "damage", "damages"], ["advance", "Advance", "advance", "payroll"], ["in", "Money in", "in"], ["out", "Other cost", "out"]].filter(([form, , , page]) => (form === "damage" ? hasDamages : !page || !locked(page))).map(([form, text, icon]) => <button key={form} type="button" onClick={() => setOpen({ form })}><Icon name={icon} />{text}</button>)}</div></Sheet>
+      <Sheet title="What do you want to add?" onClose={close}><div className="pick">{[...(otr ? [["check a load", "Check a load", "load"], ["load", "Book a load", "add", "loads"]] : []), ...(rt ? [us ? ["extra", "Extra trip", "route", "dispatch"] : ["route", "Route", "route", "dispatch"]] : []), ["fuel", "Fuel", "fuel"], ["repair", "Repair", "repair"], ["damage", "Damage", "damage", "damages"], ["advance", "Advance", "advance", "payroll"], ["in", "Money in", "in"], ["out", "Other cost", "out"]].filter(([form, , , page]) => (form === "damage" ? hasDamages : !page || !locked(page))).map(([form, text, icon]) => <button key={form} type="button" onClick={() => { if (form !== "check a load") return setOpen({ form }); close(); go("calc"); }}><Icon name={icon} />{text}</button>)}</div></Sheet>
     );
     if (o.form === "crew") {
       const t = truckBy(o.id); if (!t) return missing;
@@ -539,7 +548,7 @@ export default function SimplePages(p) {
     }, "Miles saved")} /> : missing; }
     if (o.form === "person") {
       const d = o.id != null ? person(o.id) : null; if (o.id != null && !d) return missing;
-      return <PersonForm az={az} us={us} byStops={byStops} d={d} name={o.name} payText={payText} onClose={close} onSave={(own) => {
+      return <PersonForm az={az} us={us} otr={otr} byStops={byStops} d={d} name={o.name} payText={payText} onClose={close} onSave={(own) => {
         if (drivers.some((x) => !eq(x.id, d?.id) && x.name.trim().toLowerCase() === own.name.toLowerCase())) return "Someone already has this name. Add a last name or an initial.";
         if (d) change({ drivers: (x) => x.map((y) => (y.id === d.id ? { ...y, ...own } : y)), ...(papersOf(d, compliance.drivers) && { compliance: (c) => setPapers(c, { ...d, name: own.name }, {}) }) }, "Saved");
         else change({ drivers: (x) => [...x, { id: newId(), route: "", ytdPay: "", hireDate: "", status: "active", incidents: [], scores: [], ...own }].filter((y, i, all) => all.findIndex((z) => z.name === y.name && z.id === y.id) === i) }, `${own.name} added`);
@@ -634,12 +643,14 @@ export default function SimplePages(p) {
     return null;
   };
 
-  const special = rt && routePages({ p, D, today, drivers, working, trucks, eq, names, near, fmt, go, locked, open, setOpen, close, say, change, changeRuns, doneText, newId, dayBar, Attention, Locked, addTruck, paidOnStops, Photo, shrink });
+  const special = !rt && !otr ? null : (otr ? loadPages : routePages)({ p, D, today, drivers, working, trucks, eq, names, near, fmt, go, locked, open, setOpen, close, say, change, changeRuns, doneText, newId, dayBar, Attention, Locked, addTruck, paidOnStops, Photo, shrink });
   const page = SIMPLE_PAGES[screen];
-  const tab = screen === "check" ? "money" : screen === "damages" || screen === "score" || screen === "late" || !page ? "more" : screen;
+  const tab = screen === "calc" ? "loads" : otr && screen === "people" ? "more" : screen === "check" ? "money" : screen === "damages" || screen === "score" || screen === "late" || !page ? "more" : screen;
   const body = () => {
-    if (screen === "dashboard") return rt ? special.Today() : Today();
-    if (screen === "check") return rt ? special.Check() : Money();
+    if (screen === "dashboard") return special ? special.Today() : Today();
+    if (screen === "check") return special ? special.Check() : Money();
+    if (otr && screen === "loads") return special.Loads();
+    if (otr && screen === "calc") return special.Calc();
     if (screen === "score" && az) return special.Score();
     if (screen === "late" && us) return special.Late();
     if (screen === "people") { const d = subScreen && person(subScreen); return d ? Person({ d }) : People(); }
@@ -661,7 +672,7 @@ export default function SimplePages(p) {
       <div className="sx">
         <nav className="sx-nav" aria-label="Pages">
           <div className="sx-brand"><strong className="num r24">ContractorOS</strong><p className="dim">{settings.companyName}</p></div>
-          {TABS.map(([id, text, icon]) => <button key={id} aria-current={tab === id ? "page" : undefined} onClick={() => { if (id === "dashboard") setPicked(null); go(id); }}><Icon name={icon} />{vans(text)}</button>)}
+          {(otr ? TABS_OTR : TABS).map(([id, text, icon]) => <button key={id} aria-current={tab === id ? "page" : undefined} onClick={() => { if (id === "dashboard") setPicked(null); go(id); }}><Icon name={icon} />{vans(text)}</button>)}
         </nav>
         {page && !locked(screen) && <button className="main sx-add" onClick={() => setOpen({ form: "add" })}><Icon name="add" />Add</button>}
         {toast && <div className="sx-toast" role="status"><span>{toast.text}</span>{toast.undo && <button onClick={() => { toast.undo(); setToast(null); }}>Undo</button>}</div>}
@@ -671,9 +682,9 @@ export default function SimplePages(p) {
   );
 }
 
-function PersonForm({ az, us, byStops, d, name, payText, onSave, onClose, children }) {
-  const known = !d || d.payType === "per_day" || (byStops && d.payType === "per_stop");
-  const plan = known && d ? planOf(d, byStops) : { kind: "day" };
+function PersonForm({ az, us, otr, byStops, d, name, payText, onSave, onClose, children }) {
+  const known = !d || d.payType === "per_day" || (byStops && d.payType === "per_stop") || (otr && d.payType === "per_mile");
+  const plan = !known || !d ? { kind: "day" } : otr && d.payType === "per_mile" ? { kind: "mile" } : otr && !(amount(d.payRate) > 0) ? { kind: "none" } : planOf(d, byStops);
   const was = d && !known ? "keep" : plan.kind;
   const [pay, setPay] = useState(was);
   return (
@@ -681,18 +692,20 @@ function PersonForm({ az, us, byStops, d, name, payText, onSave, onClose, childr
       const own = { name: f.get("name"), job: f.get("job"), phone: f.get("phone") };
       if (!own.name) return "Enter a name.";
       if (pay === "keep") return onSave(own);
-      const n = pay === "stop" ? f.rate("rate") : f.num("rate");
-      if (!(n > 0)) return pay === "stop" ? "Enter the pay for each stop, such as 1.75." : "Enter the pay for a day, such as 180.";
+      if (pay === "none") return onSave({ ...own, payType: "per_day", payRate: "", bonusRate: "", bonusAfter: "" });
+      const n = pay === "stop" || pay === "mile" ? f.rate("rate") : f.num("rate");
+      if (!(n > 0)) return pay === "mile" ? "Enter the pay for a mile, such as 0.60." : pay === "stop" ? "Enter the pay for each stop, such as 1.75." : "Enter the pay for a day, such as 180.";
       const extra = f.rate("extra"), after = f.num("after") ?? 0;
       if (pay === "extra" && !(extra > 0)) return "Enter the pay for each extra stop, such as 1.";
       if (pay === "extra" && !(after >= 0 && after % 1 === 0)) return "Enter how many stops the day rate covers, such as 100.";
       const more = pay === "extra" ? { bonusRate: extra, bonusAfter: after } : plan.kind === "extra" ? { bonusRate: "", bonusAfter: "" } : {};
-      return onSave({ ...own, payType: pay === "stop" ? "per_stop" : "per_day", payRate: String(n), ...more });
+      return onSave({ ...own, payType: pay === "mile" ? "per_mile" : pay === "stop" ? "per_stop" : "per_day", payRate: String(n), ...more });
     }}>
       <Text name="name" label="Name" maxLength={60} value={d?.name || name} />
-      <Choice name="job" label="Job" value={[d ? jobOf(d) : "Driver"]} options={(az ? ["Driver", STANDBY, "Dispatcher"].concat(d && jobOf(d) === "Helper" ? "Helper" : []) : us ? ["Driver", "Backup driver"].concat(d && jobOf(d) === "Helper" ? "Helper" : []) : ["Driver", "Helper"]).map((j) => [j, j])} />
-      {(byStops || !known) && <Choice name="pay" label="Paid" value={[was]} onPick={setPay} options={[...(known ? [] : [["keep", payText(d)]]), ["day", "By the day"], ...(byStops ? [["stop", "By the stop"], ["extra", "Day plus extra stops"]] : [])]} />}
-      {pay !== "keep" && <Num key={pay} name="rate" label={pay === "stop" ? "Pay for each stop" : "Pay for a day"} value={d && (pay === was || (pay !== "stop" && was !== "stop" && was !== "keep")) ? d.payRate : ""} />}
+      <Choice name="job" label="Job" value={[d ? jobOf(d) : "Driver"]} options={(otr ? ["Owner", "Driver", "Backup driver"].concat(d && jobOf(d) === "Helper" ? "Helper" : []) : az ? ["Driver", STANDBY, "Dispatcher"].concat(d && jobOf(d) === "Helper" ? "Helper" : []) : us ? ["Driver", "Backup driver"].concat(d && jobOf(d) === "Helper" ? "Helper" : []) : ["Driver", "Helper"]).map((j) => [j, j])} />
+      {(byStops || !known) && <Choice name="pay" label="Paid" value={[was]} onPick={setPay} options={[...(known ? [] : [["keep", payText(d)]]), ["day", "By the day"], ...(otr ? [["mile", "By the mile"]] : []), ...(byStops ? [["stop", "By the stop"], ["extra", "Day plus extra stops"]] : []), ...(otr ? [["none", "Not on the pay sheet"]] : [])]} />}
+      {pay === "mile" && <p className="dim">Pay by the mile goes through Pay runs, on the pay sheet page. You type the miles there.</p>}
+      {pay !== "keep" && pay !== "none" && <Num key={pay} name="rate" label={pay === "mile" ? "Pay for a mile" : pay === "stop" ? "Pay for each stop" : "Pay for a day"} value={d && (pay === was || ([pay, was].every((k) => k === "day" || k === "extra"))) ? d.payRate : ""} />}
       {pay === "extra" && <div className="acts"><Num name="after" label="Stops the day covers" value={plan.after ?? ""} /><Num name="extra" label="Each stop after" value={plan.extra ?? ""} /></div>}
       <Text name="phone" label="Phone" type="tel" value={d?.phone} />
       {children}
@@ -736,10 +749,10 @@ function SettleForm({ c, cost, people, canPay, getFile, onSave, onEdit, onClose 
 }
 
 // Loads only when asked, because photos are large and phones may be on mobile data.
-function Photo({ id, getFile }) {
+function Photo({ id, getFile, alt = "The damage" }) {
   const [state, setState] = useState("");
   if (!id) return null;
-  if (state.startsWith("data:image/")) return <img className="photo" src={state} alt="The damage" />;
+  if (state.startsWith("data:image/")) return <img className="photo" src={state} alt={alt} />;
   const load = async () => { setState("Loading…"); try { setState(await getFile(id)); } catch { setState("The photo could not be loaded."); } };
   return state ? <p className="dim">{state}</p> : <button type="button" onClick={load}>See the photo</button>;
 }
