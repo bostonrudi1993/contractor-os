@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Free crew pay calculator for delivery owners | ContractorOS</title>
+  <meta name="description" content="Pay your drivers and helpers by the day? Tap the days they worked, change a rate, take off advances and damages, and see what you owe each person. Free, no sign-up." />
+  <meta property="og:title" content="What do I owe my crew this week?" />
+  <meta property="og:description" content="Free pay calculator for delivery owners who pay by the day. No sign-up." />
+  <meta property="og:url" content="https://contractoroshub.com/paysheet" />
+  <link rel="canonical" href="https://contractoroshub.com/paysheet" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <meta name="theme-color" content="#f5a51b" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root { color-scheme: light; --amber: #f5a51b; --ink: #17150f; --dim: #5d584c; --line: #cfc9ba; --bad: #b3261e; --wrap: 1080px; }
+    * { box-sizing: border-box; min-width: 0; }
+    body { margin: 0; background: #fff; color: var(--ink); font: 17px/1.5 Barlow, system-ui, sans-serif; }
+    h1, h2, .big, .logo { font-family: 'Barlow Condensed', 'Arial Narrow', sans-serif; line-height: 1.05; margin: 0; }
+    p { margin: 0; }
+    button, input, select { font: inherit; color: inherit; }
+    button { min-height: 48px; padding: 8px 16px; border: 1.5px solid var(--ink); border-radius: 8px; background: #fff; cursor: pointer; touch-action: manipulation; }
+    button:hover { background: #f4f1e8; }
+    button.main, a.main { background: var(--ink); color: #fff; font-weight: 600; }
+    button.main:hover { background: #3a362b; }
+    button.link { border: 0; background: none; padding: 0; min-height: 44px; text-decoration: underline; text-underline-offset: 4px; text-align: left; }
+    :focus-visible { outline: 3px solid #1557c0; outline-offset: 2px; }
+    input, select { width: 100%; min-height: 48px; border: 1.5px solid #857f70; border-radius: 8px; background: #fff; padding: 8px 12px; }
+    label { display: grid; gap: 4px; font-size: 16px; }
+    .wrap { max-width: var(--wrap); margin: 0 auto; padding: 0 16px; }
+
+    .top { background: var(--amber); padding-bottom: 28px; }
+    .bar { display: flex; justify-content: space-between; align-items: center; min-height: 64px; }
+    .logo { font-size: 23px; font-weight: 800; color: var(--ink); text-decoration: none; }
+    .bar a:last-child { color: var(--ink); padding: 10px 0; }
+    h1 { font-size: clamp(38px, 8vw, 60px); font-weight: 800; margin: 12px 0 10px; max-width: 14em; text-wrap: balance; }
+    .top p { max-width: 38em; font-size: 18px; }
+
+    .example { background: var(--ink); color: #fff; }
+    .example .wrap { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; justify-content: space-between; padding-block: 12px; }
+    .example button { background: var(--amber); color: var(--ink); border-color: var(--amber); font-weight: 600; }
+
+    .week { display: flex; flex-wrap: wrap; gap: 12px; padding-block: 20px 8px; }
+    .week label { flex: 1 1 200px; max-width: 300px; }
+    @media (max-width: 660px) { .week label { flex-basis: 100%; max-width: none; } }
+    .hint { color: var(--dim); padding-bottom: 14px; }
+
+    #crew { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr)); align-items: start; }
+    .card { border: 1.5px solid var(--line); border-radius: 12px; padding: 14px; display: grid; gap: 12px; }
+    .head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+    .head button { font-size: 20px; font-weight: 600; min-height: 32px; overflow-wrap: anywhere; }
+    .dim { color: var(--dim); font-size: 16px; }
+    .big { font-size: 40px; font-weight: 700; white-space: nowrap; }
+    .bad { color: var(--bad); }
+    .days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+    .days button { padding: 6px 0; min-height: 62px; border-color: var(--line); font-size: 14px; line-height: 1.25; }
+    .days b { display: block; font: 700 20px/1.1 'Barlow Condensed', sans-serif; }
+    .days .on { background: var(--ink); color: #fff; border-color: var(--ink); }
+    .days .changed { background: var(--amber); color: var(--ink); border-color: var(--ink); }
+    .card ul { list-style: none; margin: 0; padding: 0; overflow-wrap: anywhere; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .actions button { flex: 1 1 170px; }
+
+    .add { display: grid; gap: 12px; grid-template-columns: 1fr 1fr; align-items: end; border: 1.5px dashed #857f70; border-radius: 12px; padding: 14px; margin-top: 14px; max-width: 517px; }
+    .add h2, .add button, .add .error { grid-column: 1 / -1; }
+    .add h2 { font-size: 26px; font-weight: 700; }
+    .error { color: var(--bad); font-weight: 500; }
+    .error:empty { display: none; }
+
+    .total { border-top: 3px solid var(--ink); margin-top: 28px; padding: 18px 0 32px; display: flex; flex-wrap: wrap; gap: 14px 32px; align-items: center; justify-content: space-between; }
+    .total .big { font-size: 60px; }
+
+    .next { background: var(--amber); padding: 40px 0; }
+    .next h2 { font-size: clamp(32px, 6vw, 46px); font-weight: 800; margin-bottom: 10px; }
+    .next p { max-width: 38em; }
+    .next .more { margin-top: 10px; }
+    a.main { display: inline-block; padding: 13px 24px; border-radius: 8px; text-decoration: none; margin: 18px 0 10px; }
+    footer.wrap { padding-block: 28px 90px; }
+    footer { color: var(--dim); font-size: 16px; }
+    footer p { max-width: 44em; margin-bottom: 10px; }
+    footer a { color: inherit; }
+
+    dialog { border: 0; border-radius: 14px; padding: 20px; width: calc(100% - 24px); max-width: 460px; color: var(--ink); }
+    dialog::backdrop { background: rgb(0 0 0 / .6); }
+    dialog form { display: grid; gap: 14px; }
+    dialog h2 { font-size: 28px; font-weight: 700; overflow-wrap: anywhere; }
+    .kinds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .kinds button { padding: 4px; }
+    .kinds [aria-pressed=true] { background: var(--ink); color: #fff; }
+    .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    textarea { width: 100%; font: inherit; }
+    #toast { position: fixed; inset: auto 12px 16px; margin: auto; width: fit-content; max-width: calc(100% - 24px); background: var(--ink); color: #fff; border-radius: 10px; padding: 8px 18px; display: flex; gap: 16px; align-items: center; min-height: 48px; }
+    #toast[hidden], .example[hidden] { display: none; }
+    #toast button { background: none; color: var(--amber); }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <div class="bar"><a class="logo" href="/">CONTRACTOROS</a><a href="/app?view=signin">Sign in</a></div>
+      <h1>What do I owe my crew this week?</h1>
+      <p>For delivery owners who pay by the day. Tap the days each person worked, take off advances and damages, and see what to pay. Free, with no sign-up.</p>
+    </div>
+  </header>
+  <div class="example" id="example" hidden>
+    <div class="wrap"><span>This is a made-up crew so you can try it.</span><button id="mine">Start with my crew</button></div>
+  </div>
+  <main class="wrap">
+    <div class="week">
+      <label>Your pay week starts on<select id="starts"></select></label>
+      <label>Paying for<select id="which"></select></label>
+    </div>
+    <p class="hint">Tap a day they worked. Tap it again to change that day’s pay or remove it.</p>
+    <div id="crew"></div>
+    <form class="add" id="add" novalidate>
+      <h2>Add a person</h2>
+      <label>Name<input id="name" maxlength="60" autocomplete="off" /></label>
+      <label>Usual pay per day<input id="rate" inputmode="decimal" autocomplete="off" placeholder="180" /></label>
+      <p class="error" id="add-error" role="alert"></p>
+      <button class="main">Add person</button>
+    </form>
+    <section class="total" aria-label="Total">
+      <div><p>Total to pay</p><div class="big" id="total" aria-live="polite"></div></div>
+      <div class="actions"><button id="copy-all">Copy the whole list</button><button id="clear">Clear everything</button></div>
+    </section>
+  </main>
+  <section class="next">
+    <div class="wrap">
+      <h2>Don’t type it all again next week</h2>
+      <p>This page works out one week. A ContractorOS account keeps your crew and past weeks, and remembers what each person still owes until it’s paid back.</p>
+      <p class="more">Pay is one part of it. The same account also covers your trucks and repairs, DOT and insurance dates, damage claims, documents, and what each route really makes.</p>
+      <a class="main" href="/?signup=1">Start a free 14-day trial</a>
+      <p>The pay sheet is in the Fleet plan: $89 a month for up to 5 trucks. The trial needs a card, and you can cancel before it ends.</p>
+    </div>
+  </section>
+  <footer class="wrap">
+    <p>What you type stays in this browser. It is not sent to ContractorOS.</p>
+    <p>This works out amounts only. It doesn’t send money or handle taxes. Rules on taking damages out of someone’s pay depend on your state and how they’re hired, so check before you deduct.</p>
+    <p><a href="/">contractoroshub.com</a></p>
+  </footer>
+  <dialog id="box"></dialog>
+  <div id="toast" role="status" hidden></div>
+  <script type="module" src="/src/freePaySheet.js"></script>
+</body>
+</html>
