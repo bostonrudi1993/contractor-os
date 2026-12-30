@@ -259,7 +259,7 @@ export default function PaySheet({ accent, drivers, setDrivers, payroll, setPayr
       form: "extra", person: p, debt, thisWeek: mine,
       paidBefore: others.reduce((sum, r) => sum + cents(r.amount), 0),
       payBefore: p.week.due.net + cents(mine?.amount),
-      suggest: mine ? mine.amount : Math.min(left, before ? before.amount : left), // same as last time
+      suggest: mine ? mine.amount : Math.min(left, before ? before.amount : debt.weekly || left), // same as last time, or what was agreed
       canDelete: !others.some((r) => payroll.some((x) => x.id === r.runId)),
     });
   };
@@ -444,7 +444,7 @@ export default function PaySheet({ accent, drivers, setDrivers, payroll, setPayr
           )}
         </div>
         {!listView && others > 0 && <p style={small}>{others === 1 ? "1 active driver isn’t" : `${others} active drivers aren’t`} paid by the day, so {others === 1 ? "they’re" : "they are"} not shown. Change the pay type in Drivers to add them.</p>}
-        <div style={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 100, background: "#262521", borderTop: `1px solid ${LINE}`, padding: "12px 16px calc(12px + env(safe-area-inset-bottom,0px))" }}>
+        <div style={{ position: "fixed", left: "var(--cos-rail,0px)", right: 0, bottom: "var(--cos-nav,0px)", zIndex: 100, background: "#262521", borderTop: `1px solid ${LINE}`, padding: "12px 16px calc(12px + env(safe-area-inset-bottom,0px))" }}>
           {toast && (
             <div role="status" style={{ ...row, position: "absolute", left: 16, right: 16, bottom: "calc(100% + 10px)", maxWidth: 448, margin: "0 auto", minHeight: 56, background: INK, color: "#111", borderRadius: 10, padding: "6px 6px 6px 16px" }}>
               <span>{toast.text}</span>

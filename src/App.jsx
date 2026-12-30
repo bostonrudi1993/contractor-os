@@ -57,6 +57,7 @@ import Scorecard from "./components/screens/Scorecard.jsx";
 import FmcsaLookup from "./components/screens/FmcsaLookup.jsx";
 import Claims from "./components/screens/Claims.jsx";
 import LenderReport from "./components/screens/LenderReport.jsx";
+import SimplePages, { SIMPLE_PAGES } from "./components/simple/SimplePages.jsx";
 import Observability from "./components/screens/Observability.jsx";
 
 // ─── TIER CONFIG ──────────────────────────────────────────────────────────────
@@ -943,8 +944,10 @@ function ContractorOS() {
   },[dbLoaded]);
 
   const seg = segment ? SEGMENTS[segment] : null;
-  const S = seg ? mkStyles(seg.color) : mkStyles("#f59e0b");
-  const accent = seg?.color || "#f59e0b";
+  // Lowe's / Home Depot contractors get the simple pages. The other business types keep the older ones.
+  const simple = segment === "lastmile";
+  const accent = simple ? "#f59e0b" : seg?.color || "#f59e0b";
+  const S = mkStyles(accent);
 
   // ── AI — throws on error so callers get the actual Anthropic error message ──
   const callAI = async (system, content, json=true, maxTokens=1000) => {
@@ -1249,7 +1252,7 @@ function ContractorOS() {
     alert("Company name applied to Settings.");
   };
 
-  const handleNav = (id) => { setPrevScreen(screen); setScreen(id); setSubScreen(null); setAiResult(null); setAnalyzeStep("paste"); setNavOpen(false); };
+  const handleNav = (id, sub=null) => { setPrevScreen(screen); setScreen(id); setSubScreen(sub); setAiResult(null); setAnalyzeStep("paste"); setNavOpen(false); };
   const handleBack = () => { if(prevScreen) { setScreen(prevScreen); setPrevScreen(null); setSubScreen(null); } };
   const handleSubNav = (screenId, subId) => {
     setSubScreen(subId);
@@ -1269,7 +1272,8 @@ function ContractorOS() {
     if(isOwner) return true;
     return tierScreens.includes(screenId);
   };
-  const canAccessScreenForRole = (screenId) => {
+  const canAccessScreenForRole = (id) => {
+    const screenId = (simple && SIMPLE_PAGES[id]) || id;
     if(isOwner) return true;
     if(!canAccessScreen(screenId)) return false;
     if(userRole === "manager") return !["users","lender"].includes(screenId);
@@ -1662,6 +1666,46 @@ function ContractorOS() {
   };
 
   const userEmail = user?.emailAddresses?.[0]?.emailAddress;
+  const showLocked = (id) => {
+    setUpgradeTargetScreen(id); setUpgradeTargetTier(null);
+    setUpgradeEmail(userEmail||"");
+    setUpgradeSent(false);
+    setShowUpgradeModal(true);
+  };
+  const switchType = () => { setSegment(null); setScreen("dashboard"); setSubScreen(null); localStorage.removeItem("cos_segment_locked"); };
+
+  // The page picked in the menu, or an upgrade note when the plan or role doesn't include it.
+  const oldPage = canAccessScreenForRole(screen) ? <>
+    {screen==="dashboard" && !simple && <Dashboard {...screenProps}/>}
+    {screen==="analyze" && seg.features.loadAnalysis && <Analyze {...screenProps}/>}
+    {screen==="boards" && <Boards {...screenProps}/>}
+    {screen==="routes" && <Routes {...screenProps}/>}
+    {screen==="compliance" && <Compliance {...screenProps}/>}
+    {screen==="drivers" && <Drivers {...screenProps}/>}
+    {screen==="fleet" && <Fleet {...screenProps}/>}
+    {screen==="contracts" && <Contracts {...screenProps}/>}
+    {screen==="finance" && <Finance {...screenProps}/>}
+    {screen==="brokers" && <Brokers {...screenProps}/>}
+    {screen==="reports" && <Reports {...screenProps}/>}
+    {screen==="trends" && <Trends {...screenProps}/>}
+    {screen==="users" && <Users {...screenProps}/>}
+    {screen==="settings" && <Settings seg={seg} accent={accent} S={S} settings={settings} setSettings={setSettings} segment={segment} organization={organization} currentTier={currentTier} TIERS={TIERS} onUpgrade={(tierKey)=>{setUpgradeTargetTier(tierKey||"enterprise");setUpgradeTargetScreen("");setUpgradeEmail(user?.emailAddresses?.[0]?.emailAddress||"");setUpgradeSent(false);setShowUpgradeModal(true);}}/>}
+    {screen==="payroll" && <Payroll {...screenProps}/>}
+    {screen==="dispatch" && <Dispatch {...screenProps}/>}
+    {screen==="invoices" && <Invoices {...screenProps}/>}
+    {screen==="contacts" && <Contacts {...screenProps}/>}
+    {screen==="documents" && <Documents {...screenProps}/>}
+    {screen==="data" && <DataBackup {...screenProps}/>}
+    {screen==="deadmiles" && segment==="otr" && <DeadMiles {...screenProps}/>}
+    {screen==="stopprofit" && (segment==="fedex"||segment==="lastmile"||segment==="amazon") && <StopProfit {...screenProps}/>}
+    {screen==="settlement" && (segment==="fedex"||segment==="amazon") && <Settlement {...screenProps}/>}
+    {screen==="driverschedule" && (segment==="fedex"||segment==="amazon") && <DriverSchedule {...screenProps}/>}
+    {screen==="scorecard" && (segment==="fedex"||segment==="amazon"||segment==="lastmile"||segment==="usps") && <Scorecard {...screenProps}/>}
+    {screen==="fmcsa" && <FmcsaLookup {...screenProps}/>}
+    {screen==="claims" && segment==="lastmile" && <Claims {...screenProps}/>}
+    {screen==="lender" && <LenderReport {...screenProps}/>}
+    {screen==="observability" && isOwner && <Observability accent={accent} S={S} isOwner={isOwner} authedFetch={authedFetch}/>}
+  </> : <UpgradePrompt screenId={(simple && SIMPLE_PAGES[screen]) || screen}/>;
 
   return (
     <div style={{minHeight:"100vh",background:"#0a0a0a",fontFamily:"'DM Mono','Courier New',monospace",color:"#d4d0c8",display:"flex",flexDirection:"column"}}>
@@ -1684,60 +1728,30 @@ function ContractorOS() {
       <OnboardingBanner
         onboardStep={onboardStep} setOnboardStep={setOnboardStep}
         onboardDismissed={onboardDismissed} setOnboardDismissed={setOnboardDismissed}
-        accent={accent} S={S} onNav={handleNav} setNavOpen={setNavOpen}
+        accent={accent} S={S} onNav={handleNav} setNavOpen={setNavOpen} simple={simple}
       />
 
-      <Nav navOpen={navOpen} setNavOpen={setNavOpen} seg={seg} screen={screen} accent={accent} urgentItems={urgentItems} onNav={handleNav}
-        navExpanded={navExpanded} toggleNavExpand={toggleNavExpand} canAccessScreen={canAccessScreenForRole}
-        SUB_PAGES={SUB_PAGES} currentTier={currentTier} TIERS={TIERS} subScreen={subScreen} setSubScreen={setSubScreen}
-        onSubNav={handleSubNav} currentUser={currentUser} userRole={userRole} signOut={signOut}
-        onLockedClick={(id)=>{
-          setUpgradeTargetScreen(id); setUpgradeTargetTier(null);
-          setUpgradeEmail(user?.emailAddresses?.[0]?.emailAddress||"");
-          setUpgradeSent(false);
-          setShowUpgradeModal(true);
-        }}/>
+      {simple ? (
+        <SimplePages {...screenProps} go={(id,sub=null)=>{handleNav(id,sub);window.scrollTo(0,0);}}
+          locked={(id)=>!canAccessScreenForRole(id)} onLocked={(id)=>showLocked(SIMPLE_PAGES[id]||id)}
+          hidden={(id)=>!canAccessScreenForRole(id) && canAccessScreen(SIMPLE_PAGES[id]||id)}
+          onSwitchType={isOwner?switchType:null}>{oldPage}</SimplePages>
+      ) : <>
+        <Nav navOpen={navOpen} setNavOpen={setNavOpen} seg={seg} screen={screen} accent={accent} urgentItems={urgentItems} onNav={handleNav}
+          navExpanded={navExpanded} toggleNavExpand={toggleNavExpand} canAccessScreen={canAccessScreenForRole}
+          SUB_PAGES={SUB_PAGES} currentTier={currentTier} TIERS={TIERS} subScreen={subScreen} setSubScreen={setSubScreen}
+          onSubNav={handleSubNav} currentUser={currentUser} userRole={userRole} signOut={signOut}
+          onLockedClick={showLocked}/>
 
-      <TopBar
-        setNavOpen={setNavOpen} seg={seg} accent={accent} screen={screen}
-        urgentItems={urgentItems} userEmail={userEmail}
-        onNav={handleNav} prevScreen={prevScreen} onBack={handleBack}
-        onSwitchType={()=>{setSegment(null);setScreen("dashboard");localStorage.removeItem("cos_segment_locked");}}
-        signOut={signOut}
-      />
-
-      {/* Screen routing with tier and role gating */}
-      {canAccessScreenForRole(screen) ? <>
-        {screen==="dashboard" && <Dashboard {...screenProps}/>}
-        {screen==="analyze" && seg.features.loadAnalysis && <Analyze {...screenProps}/>}
-        {screen==="boards" && <Boards {...screenProps}/>}
-        {screen==="routes" && <Routes {...screenProps}/>}
-        {screen==="compliance" && <Compliance {...screenProps}/>}
-        {screen==="drivers" && <Drivers {...screenProps}/>}
-        {screen==="fleet" && <Fleet {...screenProps}/>}
-        {screen==="contracts" && <Contracts {...screenProps}/>}
-        {screen==="finance" && <Finance {...screenProps}/>}
-        {screen==="brokers" && <Brokers {...screenProps}/>}
-        {screen==="reports" && <Reports {...screenProps}/>}
-        {screen==="trends" && <Trends {...screenProps}/>}
-        {screen==="users" && <Users {...screenProps}/>}
-        {screen==="settings" && <Settings seg={seg} accent={accent} S={S} settings={settings} setSettings={setSettings} segment={segment} organization={organization} currentTier={currentTier} TIERS={TIERS} onUpgrade={(tierKey)=>{setUpgradeTargetTier(tierKey||"enterprise");setUpgradeTargetScreen("");setUpgradeEmail(user?.emailAddresses?.[0]?.emailAddress||"");setUpgradeSent(false);setShowUpgradeModal(true);}}/>}
-        {screen==="payroll" && <Payroll {...screenProps}/>}
-        {screen==="dispatch" && <Dispatch {...screenProps}/>}
-        {screen==="invoices" && <Invoices {...screenProps}/>}
-        {screen==="contacts" && <Contacts {...screenProps}/>}
-        {screen==="documents" && <Documents {...screenProps}/>}
-        {screen==="data" && <DataBackup {...screenProps}/>}
-        {screen==="deadmiles" && segment==="otr" && <DeadMiles {...screenProps}/>}
-        {screen==="stopprofit" && (segment==="fedex"||segment==="lastmile"||segment==="amazon") && <StopProfit {...screenProps}/>}
-        {screen==="settlement" && (segment==="fedex"||segment==="amazon") && <Settlement {...screenProps}/>}
-        {screen==="driverschedule" && (segment==="fedex"||segment==="amazon") && <DriverSchedule {...screenProps}/>}
-        {screen==="scorecard" && (segment==="fedex"||segment==="amazon"||segment==="lastmile"||segment==="usps") && <Scorecard {...screenProps}/>}
-        {screen==="fmcsa" && <FmcsaLookup {...screenProps}/>}
-        {screen==="claims" && segment==="lastmile" && <Claims {...screenProps}/>}
-        {screen==="lender" && <LenderReport {...screenProps}/>}
-        {screen==="observability" && isOwner && <Observability accent={accent} S={S} isOwner={isOwner} authedFetch={authedFetch}/>}
-      </> : <UpgradePrompt screenId={screen}/>}
+        <TopBar
+          setNavOpen={setNavOpen} seg={seg} accent={accent} screen={screen}
+          urgentItems={urgentItems} userEmail={userEmail}
+          onNav={handleNav} prevScreen={prevScreen} onBack={handleBack}
+          onSwitchType={switchType}
+          signOut={signOut}
+        />
+        {oldPage}
+      </>}
 
       {/* Bug Report Modal */}
       {showBugReport&&(
@@ -1821,8 +1835,8 @@ function ContractorOS() {
         </div>
       )}
 
-      {/* App Footer */}
-      <div style={{flexShrink:0,borderTop:"2px solid #333",background:"#0d0d0d",padding:"16px 24px"}}>
+      {/* App Footer. The simple pages show it only under More. */}
+      {(!simple || screen==="more") && <div className={simple?"sx-shell":undefined}><div style={{flexShrink:0,borderTop:"2px solid #333",background:"#0d0d0d",padding:"16px 24px"}}>
         <div style={{fontSize:10,color:"#ffffff",lineHeight:1.9,marginBottom:10}}>
           © 2025–{new Date().getFullYear()} <strong>ContractorOS LLC</strong>. All rights reserved. ContractorOS LLC is a proprietary fleet management platform. Unauthorized reproduction, distribution, modification, or use of this software, its design, code, or content — in whole or in part — is strictly prohibited without express written permission. Built for independent contractors and fleet operators.
         </div>
@@ -1832,7 +1846,7 @@ function ContractorOS() {
           <a href="mailto:bostonrudi1993@gmail.com" style={{color:"#ffffff",fontSize:10,textDecoration:"none",fontFamily:"'DM Mono',monospace",letterSpacing:"0.08em"}}>Contact Us</a>
           <div style={{marginLeft:"auto",fontSize:9,color:"#999"}}>contractoroshub.com</div>
         </div>
-      </div>
+      </div></div>}
     </div>
   );
 }
