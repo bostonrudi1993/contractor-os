@@ -36,7 +36,7 @@ function StatusDot({ status }) {
   );
 }
 
-export default function Observability({ accent, S, isOwner }) {
+export default function Observability({ accent, S, isOwner, authedFetch }) {
   const [systemStatus, setSystemStatus] = useState(null);
   const [agentRuns, setAgentRuns] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -48,8 +48,8 @@ export default function Observability({ accent, S, isOwner }) {
     setError(null);
     try {
       const [statusRes, runsRes] = await Promise.all([
-        fetch("/api/system-status").then((r) => r.json()),
-        fetch("/api/agent-runs").then((r) => r.json()),
+        authedFetch("/api/system-status").then((r) => r.json()),
+        authedFetch("/api/agent-runs").then((r) => r.json()),
       ]);
       setSystemStatus(statusRes);
       setAgentRuns(runsRes);

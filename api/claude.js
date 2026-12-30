@@ -1,4 +1,5 @@
 const { createClient } = require("@supabase/supabase-js");
+const { requireOrgMember, sendError } = require("./_lib/clerkAuth");
 
 const MAX_REQUESTS_PER_HOUR = 20;
 
@@ -19,6 +20,9 @@ module.exports = async function handler(req, res) {
   }
 
   const { prompt, system, base64Data, mediaType, model, max_tokens, orgId } = req.body || {};
+
+  // Only signed-in members of a company may spend AI credits.
+  try { await requireOrgMember(req, orgId); } catch (err) { return sendError(res, err); }
 
   if (!prompt) {
     return res.status(400).json({ error: "Missing prompt" });
@@ -78,7 +82,7 @@ module.exports = async function handler(req, res) {
 
   const body = {
     model: model || "claude-sonnet-4-6",
-    max_tokens: max_tokens || 1024,
+    max_tokens: Math.min(Number(max_tokens) || 1024, 2000),
     messages: [{ role: "user", content: contentParts }],
   };
   if (system) body.system = system;

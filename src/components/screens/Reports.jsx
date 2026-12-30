@@ -162,7 +162,7 @@ export default function Reports(p) {
                     {alertEmail&&urgentItems.length>0&&(
                       <button onClick={async()=>{
                         try {
-                          const res = await fetch("/api/send-reminder",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({alertEmail,companyName:settings.companyName||"Your Fleet",urgentItems:urgentItems.slice(0,10).map(i=>({label:i.label,days:i.days}))})});
+                          const res = await p.authedFetch("/api/sendreminder",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({orgId:p.organization?.id,alertEmail,companyName:settings.companyName||"Your Fleet",urgentItems:urgentItems.slice(0,10).map(i=>({label:i.label,days:i.days}))})});
                           const data = await res.json();
                           if(data.success) alert("✓ Compliance reminder sent to "+alertEmail);
                           else alert("Email failed: "+(data.error||"Unknown error"));

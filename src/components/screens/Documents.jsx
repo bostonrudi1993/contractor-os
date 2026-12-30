@@ -118,10 +118,10 @@ export default function Documents(p) {
                         reader.onload = async(ev) => {
                           const base64 = ev.target.result.split(",")[1];
                           const mediaType = file.type === "application/pdf" ? "application/pdf" : file.type;
-                          const res = await fetch("/api/claude", {
+                          const res = await p.authedFetch("/api/claude", {
                             method:"POST",
                             headers:{"Content-Type":"application/json"},
-                            body:JSON.stringify({prompt:"Extract these fields from this document if present. Return ONLY a JSON object with these keys (null if not found): documentName, documentType (Rate Confirmation/BOL/Delivery Confirmation/Invoice/Other), date (YYYY-MM-DD), linkedTo (truck or driver name), referenceNumber, notes (any important info like load#, PO#, rate amount). No other text.", base64Data:base64, mediaType, max_tokens:500})
+                            body:JSON.stringify({orgId:p.organization?.id,prompt:"Extract these fields from this document if present. Return ONLY a JSON object with these keys (null if not found): documentName, documentType (Rate Confirmation/BOL/Delivery Confirmation/Invoice/Other), date (YYYY-MM-DD), linkedTo (truck or driver name), referenceNumber, notes (any important info like load#, PO#, rate amount). No other text.", base64Data:base64, mediaType, max_tokens:500})
                           });
                           const data = await res.json();
                           try {

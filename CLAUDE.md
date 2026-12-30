@@ -106,11 +106,11 @@ Every segment object has a `features` map (e.g., `loadAnalysis`, `routeProfit`, 
 
 ### Data layer
 
-`makeDb(orgId)` returns a storage object that tries Supabase first, then falls back to `localStorage` with `cos_*` prefixes. All data is scoped by Clerk organization ID. The Supabase table is `cos_data` with columns `user_id` (actually org ID), `data_key`, `data_value`. The `KEYS` object in `src/config/keys.js` lists every valid key.
+The browser never talks to Supabase directly. `makeDb(orgId, authedFetch)` in `src/supabase.js` calls `/api/data`, which checks the Clerk login and company membership, then uses the service-role key. Reads throw when they fail; never replace that with a blank fallback, because the blank would be saved over real data. The Supabase table is `cos_data` with columns `user_id` (actually org ID), `data_key`, `data_value`. The `KEYS` object in `src/config/keys.js` lists every valid key. `supabase/lock-down.sql` blocks the public key from these tables.
 
 ### Authentication
 
-Clerk handles sign-in/sign-up and multi-org. Users without a Clerk org fall back to an anonymous device ID stored in localStorage. Role system: owner (OWNER_EMAILS bypass or org:admin), manager (default), driver (publicMetadata.role === "driver").
+Clerk handles sign-in/sign-up and multi-org. Every user must belong to a Clerk organization. Role system: owner (OWNER_EMAILS bypass or org:admin), manager (default), driver (publicMetadata.role === "driver").
 
 ### AI features
 

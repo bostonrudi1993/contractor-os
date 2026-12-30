@@ -1,115 +1,62 @@
 // ─── supabase.js ─────────────────────────────────────────────────────────────
-// Cloud storage helper — data is scoped by Clerk organization ID so each
-// company only ever sees their own data. Falls back to localStorage on error.
+// Company data storage. Every read and write goes through our own server
+// (api/data.js), which checks the login and the company before touching the
+// database. The browser never talks to the database directly.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { createClient } from "@supabase/supabase-js";
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
-const SUPABASE_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
-
-export const supabase = (SUPABASE_URL && SUPABASE_KEY)
-  ? createClient(SUPABASE_URL, SUPABASE_KEY)
-  : null;
-
-// ── Org/User ID resolution ────────────────────────────────────────────────────
-// Called with the Clerk org ID when available, falls back to anonymous device ID.
-// Data key structure: org data uses org_id, personal prefs use user_id.
-export function getOrgId(clerkOrgId) {
-  if (clerkOrgId) return clerkOrgId;
-  // Anonymous fallback — stable per device
-  let id = localStorage.getItem("cos_user_id");
-  if (!id) {
-    id = "anon_" + Math.random().toString(36).slice(2, 12);
-    localStorage.setItem("cos_user_id", id);
-  }
-  return id;
-}
-
-// ── db factory — call with Clerk org ID ──────────────────────────────────────
 // Usage:
-//   const { orgId } = useOrganization();
-//   const storage = makeDb(orgId);
-//   const drivers = await storage.get("cos_drivers", []);
-//   await storage.set("cos_drivers", updatedDrivers);
-
-export function makeDb(clerkOrgId) {
-  const scopeId = getOrgId(clerkOrgId);
+//   const db = makeDb(organization.id, authedFetch);
+//   const all = await db.getAll();                  // { cos_drivers: [...], ... }
+//   const s   = await db.getStrict("cos_settings", null);
+//   await db.set("cos_drivers", updatedDrivers);
+//
+// Reads THROW when the server can't be reached. They never return a blank instead, because a
+// blank looks the same as "no data yet", and saving that blank would erase real data.
+export function makeDb(orgId, authedFetch) {
+  const read = async (key) => {
+    const q = `orgId=${encodeURIComponent(orgId)}${key ? `&key=${encodeURIComponent(key)}` : ""}`;
+    const r = await authedFetch(`/api/data?${q}`);
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok || !body.data) throw new Error(body.error || `Error ${r.status}`);
+    return body.data;
+  };
 
   return {
-    scopeId,
+    scopeId: orgId,
 
-    get: async (key, fallback) => {
-      if (!supabase) {
-        try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch { return fallback; }
-      }
-      try {
-        const { data, error } = await supabase
-          .from("cos_data")
-          .select("data_value")
-          .eq("user_id", scopeId)
-          .eq("data_key", key)
-          .maybeSingle();
-
-        if (error) throw error;
-        if (data) return data.data_value;
-
-        // Migrate from localStorage on first cloud access — ONLY for the anonymous
-        // device scope (no company). For a real company (org) this is unsafe: it
-        // would copy whatever happens to be cached in this browser — possibly a
-        // DIFFERENT company's settings, email, and company name — into the new
-        // company's cloud rows. Companies start empty and fill in their own data.
-        if (!clerkOrgId) {
-          const local = localStorage.getItem(key);
-          if (local) {
-            const parsed = JSON.parse(local);
-            supabase.from("cos_data").upsert(
-              { user_id: scopeId, data_key: key, data_value: parsed },
-              { onConflict: "user_id,data_key" }
-            ).then(() => {});
-            return parsed;
-          }
-        }
-        return fallback;
-      } catch (err) {
-        console.warn(`db.get(${key}):`, err.message);
-        try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch { return fallback; }
-      }
+    // Documents hold uploaded files, so they travel separately.
+    getAll: async () => {
+      const [main, docs] = await Promise.all([read(), read("cos_documents")]);
+      return { ...main, ...docs };
     },
 
+    getStrict: async (key, fallback) => {
+      const data = await read(key);
+      return key in data ? data[key] : fallback;
+    },
+
+    // Tries three times, then tells the app so the person knows the change isn't saved.
     set: async (key, value) => {
-      if (!supabase) {
-        try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
-        return;
-      }
-      try {
-        const { error } = await supabase
-          .from("cos_data")
-          .upsert(
-            { user_id: scopeId, data_key: key, data_value: value },
-            { onConflict: "user_id,data_key" }
-          );
-        if (error) throw error;
-      } catch (err) {
-        console.warn(`db.set(${key}):`, err.message);
-        try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
-      }
-    },
-
-    clearAll: async () => {
-      if (supabase) {
+      let message = "";
+      for (let i = 0; i < 3; i++) {
         try {
-          await supabase.from("cos_data").delete().eq("user_id", scopeId);
+          const r = await authedFetch("/api/data", { method: "POST", body: JSON.stringify({ orgId, key, value }) });
+          if (r.ok) return true;
+          const body = await r.json().catch(() => ({}));
+          message = r.status === 413
+            ? "Your uploaded files are too large to save. Remove one and try again."
+            : body.error || `Error ${r.status}`;
+          if (r.status < 500) break; // trying again won't help
         } catch (err) {
-          console.warn("db.clearAll:", err.message);
+          message = "No connection to the server.";
         }
+        await wait(1000 * (i + 1));
       }
-      Object.keys(localStorage).filter(k => k.startsWith("cos_")).forEach(k => localStorage.removeItem(k));
+      console.warn(`db.set(${key}):`, message);
+      window.dispatchEvent(new CustomEvent("cos-save-error", { detail: message }));
+      return false;
     },
   };
 }
-
-// ── Legacy db export (used before Clerk loads) ───────────────────────────────
-// This is used during initial load before we know the org ID.
-// Once Clerk loads, the app switches to makeDb(orgId).
-export const db = makeDb(null);

@@ -8,13 +8,14 @@
 //   2. Add RESEND_API_KEY to Vercel environment variables
 //   3. Add RESEND_FROM_EMAIL = "onboarding@contractoroshub.com" (or use resend.dev for testing)
 
-import { createClient } from "@supabase/supabase-js";
+const { createClient } = require("@supabase/supabase-js");
+const clerkAuth = require("./_lib/clerkAuth");
 
 // Returns true if the email is under the 2-per-day limit and increments the counter.
 // Uses the existing cos_data Supabase table — no new infrastructure needed.
 async function checkAndIncrementRateLimit(email) {
-  const url = process.env.VITE_SUPABASE_URL;
-  const key = process.env.VITE_SUPABASE_ANON_KEY;
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) return true; // fail open if Supabase isn't configured
   try {
     const supabase = createClient(url, key);
@@ -36,14 +37,16 @@ async function checkAndIncrementRateLimit(email) {
   }
 }
 
-export default async function handler(req, res) {
+module.exports = async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
   const RESEND_KEY = process.env.RESEND_API_KEY;
   if (!RESEND_KEY) return res.status(500).json({ error: "RESEND_API_KEY not configured" });
 
-  const { email, name, day, companyName, hasDrivers, hasTrucks } = req.body;
-  if (!email) return res.status(400).json({ error: "Email required" });
+  const { name, day, companyName, hasDrivers, hasTrucks } = req.body || {};
+  // Send only to the signed-in user's own address, so nobody can use this to email strangers.
+  let email;
+  try { email = await clerkAuth.requireUserEmail(req); } catch (err) { return clerkAuth.sendError(res, err); }
 
   const allowed = await checkAndIncrementRateLimit(email);
   if (!allowed) return res.status(429).json({ error: "Rate limit: max 2 emails per day per user" });

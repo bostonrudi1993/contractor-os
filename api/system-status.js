@@ -10,7 +10,11 @@
 // currently break for real users," which is
 // exactly what the dashboard needs to surface.
 
+const { requireAppOwner, sendError } = require("./_lib/clerkAuth");
+
 module.exports = async (req, res) => {
+  try { await requireAppOwner(req); } catch (err) { return sendError(res, err); }
+
   const checks = [
     checkStripe,
     checkSupabase,

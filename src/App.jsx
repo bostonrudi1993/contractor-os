@@ -279,7 +279,7 @@ class ErrorBoundary extends React.Component {
 // browser inherits the previous person's cached company name, segment, and more.
 // Incognito windows start with empty localStorage, which is why they never showed it.
 const CACHE_OWNER_KEY = "cos_cache_owner";
-const isCosKey = (k) => k.startsWith("cos_") || Object.values(KEYS).includes(k);
+const isCosKey = (k) => (k.startsWith("cos_") && !k.startsWith("cos_onboard_email_")) || Object.values(KEYS).includes(k);
 
 function clearLocalCache() {
   try {
@@ -288,13 +288,14 @@ function clearLocalCache() {
 }
 
 // Called right before the app mounts. If the cache on this browser was last used by
-// a DIFFERENT company, wipe it. (If there is no owner stamp yet, we just adopt the
-// existing cache so current users don't lose anything.)
-function ensureCacheBelongsTo(orgId) {
+// a different person or company, or we can't tell whose it is, wipe it. The real data
+// lives in the cloud, so nothing is lost.
+function ensureCacheBelongsTo(orgId, userId) {
   try {
+    const stamp = `${orgId}:${userId}`;
     const owner = localStorage.getItem(CACHE_OWNER_KEY);
-    if (owner && owner !== orgId) clearLocalCache();
-    localStorage.setItem(CACHE_OWNER_KEY, orgId);
+    if (owner !== stamp) clearLocalCache();
+    localStorage.setItem(CACHE_OWNER_KEY, stamp);
   } catch { /* ignore */ }
 }
 
@@ -373,7 +374,7 @@ function AuthGate() {
               <div style={{fontSize:10,color:"#999",textTransform:"uppercase",letterSpacing:"0.1em",marginBottom:10}}>Your Companies</div>
               {userMemberships.data.map(m=>(
                 <button key={m.organization.id}
-                  onClick={()=>m.organization.setActive()}
+                  onClick={()=>setActive({ organization: m.organization.id }).catch(e=>alert("Could not open that company: " + (e.message || "please try again.")))}
                   style={{display:"block",width:"100%",background:"#0f0f0f",border:"1px solid #2a2a2a",borderRadius:6,padding:"12px 16px",color:"#e8e4d8",cursor:"pointer",fontFamily:"'Barlow Condensed',sans-serif",fontSize:16,fontWeight:700,marginBottom:8,textAlign:"left"}}>
                   {m.organization.name}
                   <span style={{fontSize:10,color:"#999",fontFamily:"'DM Mono',monospace",fontWeight:400,marginLeft:10}}>{m.role}</span>
@@ -398,8 +399,8 @@ function AuthGate() {
 
   // Org is guaranteed here. Clear any cache left behind by a different company, and
   // key the app by org ID so switching companies fully resets all in-memory state.
-  ensureCacheBelongsTo(organization.id);
-  return <ContractorOS key={organization.id} />;
+  ensureCacheBelongsTo(organization.id, user.id);
+  return <ContractorOS key={`${organization.id}:${user.id}`} />;
 }
 
 function AppWithErrorBoundary() {
@@ -423,14 +424,19 @@ function ContractorOS() {
     clearLocalCache();
     try { await clerkSignOut(opts); } finally { clearLocalCache(); }
   };
-  const db = makeDb(organization?.id);
+  // Adds the login token to every call to our own server.
+  const authedFetch = async (url, options = {}) => {
+    const token = await getToken();
+    return fetch(url, {
+      ...options,
+      headers: {"Content-Type":"application/json", ...(options.headers||{}), Authorization:`Bearer ${token}`},
+    });
+  };
+  const db = makeDb(organization.id, authedFetch);
 
   // ── State (compliance & drivers MUST come before Day3/7 email effect) ──
   const [compliance, setCompliance] = useState({trucks:[],drivers:[]});
   const [drivers, setDrivers] = useState([]);
-
-  // ── Onboarding hooks ──
-  useOnboarding(user, organization, compliance, drivers);
 
   const [segment, setSegment] = useState(() => { try { return localStorage.getItem("cos_segment_locked") || null; } catch { return null; } });
   const [onboardStep, setOnboardStep] = useState(0);
@@ -509,6 +515,7 @@ function ContractorOS() {
   const [analyzeStep, setAnalyzeStep] = useState("paste");
   const [dbLoaded, setDbLoaded] = useState(false);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [loadError, setLoadError] = useState("");          // cloud data could not be read
   const [subscription, setSubscription] = useState(null); // null = not loaded yet
   const [subError, setSubError] = useState("");
   const [subChecking, setSubChecking] = useState(false);  // true right after returning from Stripe
@@ -565,6 +572,7 @@ function ContractorOS() {
   const [showBugReport, setShowBugReport] = useState(false);
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [upgradeTargetScreen, setUpgradeTargetScreen] = useState("");
+  const [upgradeTargetTier, setUpgradeTargetTier] = useState(null); // set when a plan is picked in Settings
   const [upgradeMessage, setUpgradeMessage] = useState("");
   const [upgradeSent, setUpgradeSent] = useState(false);
   const [upgradeEmail, setUpgradeEmail] = useState(()=>{
@@ -688,6 +696,14 @@ function ContractorOS() {
     ]);
   },[dbLoaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // ── Tell the person when a change could not be saved ──
+  const [saveError, setSaveError] = useState("");
+  useEffect(()=>{
+    const onSaveError = (e) => setSaveError(e.detail || "Unknown error");
+    window.addEventListener("cos-save-error", onSaveError);
+    return ()=>window.removeEventListener("cos-save-error", onSaveError);
+  },[]);
+
   // ── Idle session timeout (2 hours, 3-min warning) ──
   useEffect(()=>{
     const IDLE_LIMIT = 2 * 60 * 60 * 1000; // 2 hours
@@ -699,16 +715,6 @@ function ContractorOS() {
       warnTimerRef.current = setTimeout(()=>{
         setIdleCountdown(180);
         setIdleWarning(true);
-        countdownRef.current = setInterval(()=>{
-          setIdleCountdown(c=>{
-            if(c<=1){
-              clearInterval(countdownRef.current);
-              signOut({redirectUrl:"/"});
-              return 0;
-            }
-            return c-1;
-          });
-        },1000);
       }, IDLE_LIMIT - WARN_BEFORE);
     };
     const EVENTS = ["mousemove","mousedown","keydown","touchstart","scroll"];
@@ -718,20 +724,29 @@ function ContractorOS() {
       EVENTS.forEach(e=>window.removeEventListener(e,resetIdle));
       clearTimeout(idleTimerRef.current);
       clearTimeout(warnTimerRef.current);
-      clearInterval(countdownRef.current);
     };
+  },[idleWarning]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Runs only while the warning is showing. It uses the clock, not a tick count, so a
+  // sleeping laptop or background tab still signs out on time.
+  useEffect(()=>{
+    if(!idleWarning) return;
+    const endsAt = Date.now() + 180 * 1000;
+    countdownRef.current = setInterval(()=>{
+      const left = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+      setIdleCountdown(left);
+      if(left===0){
+        clearInterval(countdownRef.current);
+        signOut({redirectUrl:"/"});
+      }
+    },1000);
+    return ()=>clearInterval(countdownRef.current);
   },[idleWarning]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Plan / subscription ──
   // The company's plan comes from the server (Stripe webhook → org_subscriptions table).
   // It is NEVER taken from the web address or from this browser.
-  const authedFetch = async (url, options = {}) => {
-    const token = await getToken();
-    return fetch(url, {
-      ...options,
-      headers: {"Content-Type":"application/json", ...(options.headers||{}), Authorization:`Bearer ${token}`},
-    });
-  };
+  useOnboarding(user, organization, compliance, drivers, authedFetch);
 
   const loadSubscription = async (poll = false) => {
     // After returning from Stripe the webhook may take a few seconds, so check again every 2s.
@@ -769,7 +784,7 @@ function ContractorOS() {
   // Supabase wins for any NON-empty value; an empty Supabase value never erases a non-empty local one.
   useEffect(()=>{
     let cancelled = false;
-    db.get(KEYS.settings, null).then(saved=>{
+    db.getStrict(KEYS.settings, null).then(saved=>{
       if(cancelled) return;
       if(saved && typeof saved === "object"){
         setSettings(prev=>{
@@ -783,7 +798,7 @@ function ContractorOS() {
         });
       }
       setSettingsLoaded(true);
-    }).catch(()=>{ if(!cancelled) setSettingsLoaded(true); });
+    }).catch(err=>{ if(!cancelled) setLoadError(err.message || "Could not read your data."); });
     return ()=>{ cancelled = true; };
   // eslint-disable-next-line
   },[]);
@@ -830,7 +845,8 @@ function ContractorOS() {
     if(!dbLoaded || !settingsLoaded) return;
     const t = setTimeout(async ()=>{
       try {
-        const remote = await db.get(KEYS.settings, null);
+        // Strict: if the current plan can't be read, skip this save instead of overwriting it.
+        const remote = await db.getStrict(KEYS.settings, null);
         const payload = {...settings};
         if(remote?.subscriptionTier){
           payload.subscriptionTier = remote.subscriptionTier;
@@ -847,6 +863,17 @@ function ContractorOS() {
   // eslint-disable-next-line
   },[settings, dbLoaded, settingsLoaded]);
 
+  // Settings → Data: erase everything this company saved. Owners only (the server checks too).
+  const clearAllData = async () => {
+    try {
+      const r = await authedFetch("/api/data", {method:"DELETE", body: JSON.stringify({orgId: organization.id})});
+      const d = await r.json().catch(()=>({}));
+      if(!r.ok) throw new Error(d.error || `Error ${r.status}`);
+      clearLocalCache();
+      window.location.reload();
+    } catch(e) { alert("Nothing was deleted: " + e.message); }
+  };
+
   // ── Load & save cloud data via hooks ──
   useDataLoader(db, {
     setCompliance, setVehicles, setDrivers, setMaintenance, setExpenses, setRevenue,
@@ -856,7 +883,7 @@ function ContractorOS() {
     setStopProfitLog, setSettlementLog, setScheduleData, setCoachingLog, setAppearanceLog,
     setDnrLog, setTripSheets, setVanInspectionLog, setBidTracker, setDeadMilesLog, setLoadHistory,
     setWhiteGloveLog, setCalloutLog, setDamageClaims, setFuelCardImports,
-    setAssetsList, setDebtList, setPayablesList, setHealthScoreHistory, setDbLoaded,
+    setAssetsList, setDebtList, setPayablesList, setHealthScoreHistory, setDbLoaded, setLoadError,
   });
 
   useDataSaver(db, dbLoaded, {
@@ -875,8 +902,8 @@ function ContractorOS() {
 
   // ── AI — throws on error so callers get the actual Anthropic error message ──
   const callAI = async (system, content, json=true) => {
-    const r = await fetch("/api/claude", {
-      method:"POST", headers:{"Content-Type":"application/json"},
+    const r = await authedFetch("/api/claude", {
+      method:"POST",
       body: JSON.stringify({system, prompt:content, max_tokens:1000, orgId: organization?.id}),
     });
     const d = await r.json();
@@ -940,9 +967,8 @@ function ContractorOS() {
     if(!dotQ.trim()) return;
     setAiLoading(true); setDotAnswer(""); setAiError("");
     try {
-      const res = await fetch("/api/claude",{
+      const res = await authedFetch("/api/claude",{
         method:"POST",
-        headers:{"Content-Type":"application/json"},
         body:JSON.stringify({prompt:`You are a DOT/FMCSA compliance expert for US commercial trucking. Answer this question clearly and practically for an owner-operator or fleet manager. Be specific, cite relevant regulations where applicable, and flag any time-sensitive deadlines. Question: ${dotQ}`, max_tokens:800, orgId: organization?.id})
       });
       if(!res.ok) { const err = await res.json(); throw new Error(err.error||`API error ${res.status}`); }
@@ -1230,6 +1256,11 @@ function ContractorOS() {
   };
   const toggleNavExpand = (id, e) => { e.stopPropagation(); setNavExpanded(prev=>({...prev,[id]:!prev[id]})); };
 
+  // Drivers can't open the dashboard, so start them on Dispatch instead of an upgrade prompt.
+  useEffect(()=>{
+    if(userRole==="driver" && screen==="dashboard") setScreen("dispatch");
+  },[userRole, screen]);
+
   // Auto-expand active screen in nav
   useEffect(()=>{
     if(SUB_PAGES[screen]) setNavExpanded(prev=>({...prev,[screen]:true}));
@@ -1318,8 +1349,13 @@ function ContractorOS() {
   })();
   const monthlyFixed=(parseFloat(settings.weeklyTruckPayment||0)*52/12)+parseFloat(settings.monthlyInsurance||0)+parseFloat(settings.existingLoanMonthlyPayment||0);
   const dscr=monthlyFixed>0?monthlyNetIncome/monthlyFixed:0;
-  const hasActiveContract=contracts.some(c=>c.status==="active"||!c.endDate||new Date(c.endDate)>_hsToday);
+  const hasActiveContract=contracts.some(c=>c.status!=="expired"&&(!c.renewalDate||new Date(c.renewalDate)>_hsToday));
   const lenderScore=(monthsOfData>=12?25:monthsOfData>=6?15:monthsOfData>=3?8:0)+(dscr>=1.25?25:dscr>=1.0?15:0)+(hasActiveContract?25:0)+((compliance.trucks||[]).length>0?25:0);
+
+  // ── Cloud data could not be read: stop here so nothing blank is ever saved over it ──
+  if(loadError) return (
+    <PlanError message="We couldn't reach your saved data, so we stopped before changing anything. Check your internet connection and try again." retryLabel="Try again" onRetry={()=>window.location.reload()} signOut={signOut}/>
+  );
 
   // ── Loading screen ──
   if(!dbLoaded || !settingsLoaded) return (
@@ -1363,7 +1399,7 @@ function ContractorOS() {
   const Loader = ({msg}) => <LoaderComp msg={msg} accent={accent}/>;
   function UpgradeModal() {
     if(!showUpgradeModal) return null;
-    const targetTierKey = getScreenTier(upgradeTargetScreen);
+    const targetTierKey = upgradeTargetTier || getScreenTier(upgradeTargetScreen);
     const targetTier = TIERS[targetTierKey];
     const currentTierData = TIERS[currentTier];
     const newFeatures = targetTier.screens.filter(s=>!tierScreens.includes(s)).map(s=>navLabels[s]||s).slice(0,8);
@@ -1412,7 +1448,7 @@ function ContractorOS() {
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:20}}>
                 <div>
                   <div style={{fontSize:10,color:targetTier.color,letterSpacing:"0.15em",textTransform:"uppercase",marginBottom:6}}>Upgrade to {targetTier.label}</div>
-                  <div style={{fontFamily:"'Barlow Condensed',sans-serif",fontSize:26,fontWeight:800,color:"#e8e4d8",lineHeight:1}}>Unlock {navLabels[upgradeTargetScreen]||upgradeTargetScreen}</div>
+                  <div style={{fontFamily:"'Barlow Condensed',sans-serif",fontSize:26,fontWeight:800,color:"#e8e4d8",lineHeight:1}}>{upgradeTargetTier?`Move to the ${targetTier.label} plan`:`Unlock ${navLabels[upgradeTargetScreen]||upgradeTargetScreen}`}</div>
                 </div>
                 <button onClick={()=>{setShowUpgradeModal(false);setUpgradeSent(false);setUpgradeError("");}} style={{background:"transparent",border:"none",color:"#999",fontSize:20,cursor:"pointer",padding:"4px 8px",lineHeight:1}}>✕</button>
               </div>
@@ -1483,7 +1519,7 @@ function ContractorOS() {
           </div>
           <button
             onClick={()=>{
-              setUpgradeTargetScreen(screenId);
+              setUpgradeTargetScreen(screenId); setUpgradeTargetTier(null);
               setUpgradeEmail(user?.emailAddresses?.[0]?.emailAddress||"");
               setUpgradeSent(false);
               setShowUpgradeModal(true);
@@ -1497,7 +1533,7 @@ function ContractorOS() {
   }
 
   const screenProps = {
-    seg, accent, S, segment, screen, setScreen, organization, signOut,
+    seg, accent, S, segment, screen, setScreen, organization, signOut, authedFetch, clearAllData,
     compliance, drivers, vehicles, maintenance, expenses, revenue, routes, contracts,
     incidents, brokers, loads, users, currentUser, notifications, filings, payroll,
     fuelLog, invoices, odometer, tires, documents, dispatches, contacts, hosLog,
@@ -1661,7 +1697,7 @@ function ContractorOS() {
         SUB_PAGES={SUB_PAGES} currentTier={currentTier} TIERS={TIERS} subScreen={subScreen} setSubScreen={setSubScreen}
         onSubNav={handleSubNav} currentUser={currentUser} userRole={userRole} signOut={signOut}
         onLockedClick={(id)=>{
-          setUpgradeTargetScreen(id);
+          setUpgradeTargetScreen(id); setUpgradeTargetTier(null);
           setUpgradeEmail(user?.emailAddresses?.[0]?.emailAddress||"");
           setUpgradeSent(false);
           setShowUpgradeModal(true);
@@ -1690,7 +1726,7 @@ function ContractorOS() {
         {screen==="reports" && <Reports {...screenProps}/>}
         {screen==="trends" && <Trends {...screenProps}/>}
         {screen==="users" && <Users {...screenProps}/>}
-        {screen==="settings" && <Settings seg={seg} accent={accent} S={S} settings={settings} setSettings={setSettings} segment={segment} organization={organization} currentTier={currentTier} TIERS={TIERS} onUpgrade={(tierKey)=>{const tier=TIERS[tierKey||"enterprise"];const screenId=tier?.screens?.[0]||"lender";setUpgradeTargetScreen(screenId);setUpgradeEmail(user?.emailAddresses?.[0]?.emailAddress||"");setUpgradeSent(false);setShowUpgradeModal(true);}}/>}
+        {screen==="settings" && <Settings seg={seg} accent={accent} S={S} settings={settings} setSettings={setSettings} segment={segment} organization={organization} currentTier={currentTier} TIERS={TIERS} onUpgrade={(tierKey)=>{setUpgradeTargetTier(tierKey||"enterprise");setUpgradeTargetScreen("");setUpgradeEmail(user?.emailAddresses?.[0]?.emailAddress||"");setUpgradeSent(false);setShowUpgradeModal(true);}}/>}
         {screen==="payroll" && <Payroll {...screenProps}/>}
         {screen==="dispatch" && <Dispatch {...screenProps}/>}
         {screen==="invoices" && <Invoices {...screenProps}/>}
@@ -1705,7 +1741,7 @@ function ContractorOS() {
         {screen==="fmcsa" && <FmcsaLookup {...screenProps}/>}
         {screen==="claims" && segment==="lastmile" && <Claims {...screenProps}/>}
         {screen==="lender" && <LenderReport {...screenProps}/>}
-        {screen==="observability" && isOwner && <Observability accent={accent} S={S} isOwner={isOwner}/>}
+        {screen==="observability" && isOwner && <Observability accent={accent} S={S} isOwner={isOwner} authedFetch={authedFetch}/>}
       </> : <UpgradePrompt screenId={screen}/>}
 
       {/* Bug Report Modal */}
@@ -1740,6 +1776,14 @@ function ContractorOS() {
         </div>
       )}
 
+      {/* Save failure banner */}
+      {saveError&&(
+        <div role="alert" style={{position:"fixed",bottom:16,left:16,right:16,margin:"0 auto",maxWidth:520,background:"#1a0808",border:"1px solid #ef4444",color:"#fca5a5",padding:"12px 16px",borderRadius:6,fontSize:12,zIndex:650,display:"flex",gap:12,alignItems:"center",fontFamily:"'DM Mono',monospace"}}>
+          <span style={{flex:1}}>Your last change was not saved. {saveError}</span>
+          <button onClick={()=>setSaveError("")} style={{background:"transparent",border:"none",color:"#fca5a5",cursor:"pointer",fontSize:14}}>✕</button>
+        </div>
+      )}
+
       {/* Validation Toast */}
       {validationMsg&&(
         <div style={{position:"fixed",bottom:80,left:"50%",transform:"translateX(-50%)",background:"#1a0808",border:"1px solid #ef444466",color:"#f87171",padding:"10px 20px",borderRadius:6,fontSize:11,zIndex:600,animation:"fadeUp 0.2s ease",whiteSpace:"nowrap",fontFamily:"'DM Mono',monospace",letterSpacing:"0.05em"}}>
@@ -1747,7 +1791,9 @@ function ContractorOS() {
         </div>
       )}
 
-      <UpgradeModal />
+      {/* Called as a function, not <UpgradeModal/>: it is re-created on every render, and as a
+          component React would rebuild the form (and drop focus) after every keystroke. */}
+      {UpgradeModal()}
 
       {/* Idle session timeout warning */}
       {idleWarning&&(

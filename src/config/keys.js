@@ -24,10 +24,10 @@ export const stor = {
 };
 
 export const DEFAULT_FILINGS = [
-  {id:"ifta-q1", name:"IFTA Q1 Return", dueDate:"Jan 31", frequency:"Annual", notes:"Fuel tax for Oct–Dec quarter", federal:true, filedDate:"", confirmationNum:"", filedNotes:""},
-  {id:"ifta-q2", name:"IFTA Q2 Return", dueDate:"Apr 30", frequency:"Annual", notes:"Fuel tax for Jan–Mar quarter", federal:true, filedDate:"", confirmationNum:"", filedNotes:""},
-  {id:"ifta-q3", name:"IFTA Q3 Return", dueDate:"Jul 31", frequency:"Annual", notes:"Fuel tax for Apr–Jun quarter", federal:true, filedDate:"", confirmationNum:"", filedNotes:""},
-  {id:"ifta-q4", name:"IFTA Q4 Return", dueDate:"Oct 31", frequency:"Annual", notes:"Fuel tax for Jul–Sep quarter", federal:true, filedDate:"", confirmationNum:"", filedNotes:""},
+  {id:"ifta-q1", name:"IFTA Q4 Return (prior year)", dueDate:"Jan 31", frequency:"Annual", notes:"Fuel tax for Oct–Dec quarter", federal:true, filedDate:"", confirmationNum:"", filedNotes:""},
+  {id:"ifta-q2", name:"IFTA Q1 Return", dueDate:"Apr 30", frequency:"Annual", notes:"Fuel tax for Jan–Mar quarter", federal:true, filedDate:"", confirmationNum:"", filedNotes:""},
+  {id:"ifta-q3", name:"IFTA Q2 Return", dueDate:"Jul 31", frequency:"Annual", notes:"Fuel tax for Apr–Jun quarter", federal:true, filedDate:"", confirmationNum:"", filedNotes:""},
+  {id:"ifta-q4", name:"IFTA Q3 Return", dueDate:"Oct 31", frequency:"Annual", notes:"Fuel tax for Jul–Sep quarter", federal:true, filedDate:"", confirmationNum:"", filedNotes:""},
   {id:"ucr",     name:"UCR Registration", dueDate:"Dec 31", frequency:"Annual", notes:"Opens Oct 1 — don't miss it", federal:true, filedDate:"", confirmationNum:"", filedNotes:""},
   {id:"mcs150",  name:"MCS-150 Update", dueDate:"Every 2 years", frequency:"Biennial", notes:"Based on USDOT# issuance date — check FMCSA portal", federal:true, filedDate:"", confirmationNum:"", filedNotes:""},
   {id:"clearinghouse", name:"Drug Clearinghouse Query", dueDate:"Annual per driver", frequency:"Annual", notes:"Required employer query — once per driver per year", federal:true, filedDate:"", confirmationNum:"", filedNotes:""},

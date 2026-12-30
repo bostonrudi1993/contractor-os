@@ -8,8 +8,11 @@
 // Used by the Observability Dashboard screen.
 
 const { createClient } = require("@supabase/supabase-js");
+const { requireAppOwner, sendError } = require("./_lib/clerkAuth");
 
 module.exports = async (req, res) => {
+  try { await requireAppOwner(req); } catch (err) { return sendError(res, err); }
+
   const supabase = createClient(
     process.env.SUPABASE_URL,
     process.env.SUPABASE_SERVICE_ROLE_KEY

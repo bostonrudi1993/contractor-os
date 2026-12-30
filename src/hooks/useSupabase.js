@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { KEYS, DEFAULT_FILINGS } from "../config/keys.js";
 
 // Load all data from Supabase on mount
@@ -11,12 +11,15 @@ export function useDataLoader(db, {
   setDnrLog, setTripSheets, setVanInspectionLog, setBidTracker, setDeadMilesLog, setLoadHistory,
   setWhiteGloveLog, setCalloutLog, setDamageClaims, setFuelCardImports,
   setAssetsList, setDebtList, setPayablesList, setHealthScoreHistory,
-  setDbLoaded,
+  setDbLoaded, setLoadError,
 }) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
+     try {
       const D = KEYS;
+      const all = await db.getAll();
+      const pick = (key, fallback) => (key in all ? all[key] : fallback);
       const [
         _compliance, _vehicles, _drivers, _maintenance, _expenses, _revenue,
         _routes, _contracts, _incidents, _brokers, _loads, _users, _currentUser,
@@ -26,51 +29,51 @@ export function useDataLoader(db, {
         _dnrLog, _tripSheets, _vanInspectionLog, _bidTracker, _deadMilesLog, _loadHistory, _whiteGloveLog,
         _calloutLog, _damageClaims, _fuelCardImports,
         _assetsList, _debtList, _payablesList, _healthScoreHistory,
-      ] = await Promise.all([
-        db.get(D.compliance,  {trucks:[],drivers:[]}),
-        db.get(D.vehicles,    []),
-        db.get(D.drivers,     []),
-        db.get(D.maintenance, []),
-        db.get(D.expenses,    []),
-        db.get(D.revenue,     []),
-        db.get(D.routes,      []),
-        db.get(D.contracts,   []),
-        db.get(D.incidents,   []),
-        db.get(D.brokers,     []),
-        db.get(D.loads,       []),
-        db.get(D.users,       []),
-        db.get(D.currentUser, {id:"owner",name:"Owner",role:"owner",pin:""}),
-        db.get(D.notifications, []),
-        db.get(D.filings,     null),
-        db.get(D.payroll,     []),
-        db.get(D.fuelLog,     []),
-        db.get(D.invoices,    []),
-        db.get(D.odometer,    []),
-        db.get(D.tires,       []),
-        db.get(D.documents,   []),
-        db.get(D.dispatches,  []),
-        db.get(D.contacts,    []),
-        db.get(D.hosLog,      []),
-        db.get(D.stopProfitLog, []),
-        db.get(D.settlementLog, []),
-        db.get(D.scheduleData, {}),
-        db.get(D.coachingLog, []),
-        db.get(D.appearanceLog, []),
-        db.get(D.dnrLog, []),
-        db.get(D.tripSheets, []),
-        db.get(D.vanInspectionLog, []),
-        db.get(D.bidTracker, []),
-        db.get(D.deadMilesLog, []),
-        db.get(D.loadHistory, []),
-        db.get(D.whiteGloveLog, []),
-        db.get(D.calloutLog, []),
-        db.get(D.damageClaims, []),
-        db.get(D.fuelCardImports, []),
-        db.get(D.assetsList, []),
-        db.get(D.debtList, []),
-        db.get(D.payablesList, []),
-        db.get(D.healthScoreHistory, []),
-      ]);
+      ] = [
+        pick(D.compliance,  {trucks:[],drivers:[]}),
+        pick(D.vehicles,    []),
+        pick(D.drivers,     []),
+        pick(D.maintenance, []),
+        pick(D.expenses,    []),
+        pick(D.revenue,     []),
+        pick(D.routes,      []),
+        pick(D.contracts,   []),
+        pick(D.incidents,   []),
+        pick(D.brokers,     []),
+        pick(D.loads,       []),
+        pick(D.users,       []),
+        pick(D.currentUser, {id:"owner",name:"Owner",role:"owner",pin:""}),
+        pick(D.notifications, []),
+        pick(D.filings,     null),
+        pick(D.payroll,     []),
+        pick(D.fuelLog,     []),
+        pick(D.invoices,    []),
+        pick(D.odometer,    []),
+        pick(D.tires,       []),
+        pick(D.documents,   []),
+        pick(D.dispatches,  []),
+        pick(D.contacts,    []),
+        pick(D.hosLog,      []),
+        pick(D.stopProfitLog, []),
+        pick(D.settlementLog, []),
+        pick(D.scheduleData, {}),
+        pick(D.coachingLog, []),
+        pick(D.appearanceLog, []),
+        pick(D.dnrLog, []),
+        pick(D.tripSheets, []),
+        pick(D.vanInspectionLog, []),
+        pick(D.bidTracker, []),
+        pick(D.deadMilesLog, []),
+        pick(D.loadHistory, []),
+        pick(D.whiteGloveLog, []),
+        pick(D.calloutLog, []),
+        pick(D.damageClaims, []),
+        pick(D.fuelCardImports, []),
+        pick(D.assetsList, []),
+        pick(D.debtList, []),
+        pick(D.payablesList, []),
+        pick(D.healthScoreHistory, []),
+      ];
       if (cancelled) return;
       setCompliance(_compliance);
       setVehicles(_vehicles);
@@ -88,7 +91,7 @@ export function useDataLoader(db, {
       setNotifications(_notifications);
       if (_filings) {
         const saved = _filings; const merged = [...DEFAULT_FILINGS];
-        merged.forEach((f, i) => { const s = saved.find(x => x.id === f.id); if (s) { merged[i] = {...f, ...s}; } });
+        merged.forEach((f, i) => { const s = saved.find(x => x.id === f.id); if (s) { merged[i] = f.federal ? {...f, ...s, name: f.name} : {...f, ...s}; } });
         saved.filter(s => !DEFAULT_FILINGS.find(f => f.id === s.id)).forEach(s => merged.push(s));
         setFilings(merged);
       }
@@ -121,6 +124,10 @@ export function useDataLoader(db, {
       setPayablesList(_payablesList);
       setHealthScoreHistory(_healthScoreHistory);
       setDbLoaded(true);
+     } catch (err) {
+      // Leave dbLoaded false: saving stays off, so blanks can't overwrite real data.
+      if (!cancelled) setLoadError(err.message || "Could not read your data.");
+     }
     })();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -130,8 +137,11 @@ export function useDataLoader(db, {
 const DEBOUNCE_MS = 1500;
 
 function useDebouncedSave(db, dbLoaded, key, value) {
+  const loaded = useRef(false);
   useEffect(() => {
     if (!dbLoaded) return;
+    // The first run is the data we just read. Only save real changes after that.
+    if (!loaded.current) { loaded.current = true; return; }
     const t = setTimeout(() => db.set(key, value), DEBOUNCE_MS);
     return () => clearTimeout(t);
   }, [value, dbLoaded]);

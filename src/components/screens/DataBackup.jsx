@@ -119,7 +119,7 @@ export default function DataBackup(p) {
         <div style={{flex:1,overflowY:"auto",padding:24}}>
           <div style={{maxWidth:800,margin:"0 auto",animation:"fadeUp 0.3s ease"}}>
             <div style={{...S.section,marginBottom:4}}>DATA & BACKUP</div>
-            <p style={{fontSize:11,color:"#999",marginBottom:24,lineHeight:1.8}}>Export your data for backup, accounting, or migration. ContractorOS stores everything in your browser — export regularly so you don't lose anything if you clear your cache.</p>
+            <p style={{fontSize:11,color:"#999",marginBottom:24,lineHeight:1.8}}>Export your data for backup, accounting, or migration. Your data is saved in the cloud. Export a copy regularly for your own records.</p>
             {/* Storage Usage */}
             <div style={{...S.card,marginBottom:24,background:"#0a0f1a",border:"1px solid #1a1a3a"}}>
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
@@ -219,8 +219,8 @@ export default function DataBackup(p) {
             {/* Danger zone */}
             <div style={{...S.card,background:"#1a0808",border:"1px solid #3a1010"}}>
               <div style={{fontFamily:"'Barlow Condensed',sans-serif",fontSize:18,fontWeight:700,color:"#e8e4d8",marginBottom:4}}>⚠ Danger Zone</div>
-              <div style={{fontSize:11,color:"#7a4040",marginBottom:14,lineHeight:1.7}}>Permanently deletes data from your browser. <strong>Download a backup first.</strong> Cannot be undone.</div>
-              <button onClick={()=>{if(window.confirm("Delete ALL ContractorOS data? This cannot be undone. Have you downloaded a backup?")){db.clearAll().then(()=>window.location.reload());}}} style={{...S.danger,fontSize:11,padding:"8px 16px"}}>Clear All Data</button>
+              <div style={{fontSize:11,color:"#7a4040",marginBottom:14,lineHeight:1.7}}>Permanently deletes all of this company's saved data, for everyone in the company. <strong>Download a backup first.</strong> Cannot be undone.</div>
+              <button onClick={()=>{if(window.confirm("Delete ALL ContractorOS data? This cannot be undone. Have you downloaded a backup?")){p.clearAllData();}}} style={{...S.danger,fontSize:11,padding:"8px 16px"}}>Clear All Data</button>
             </div>
           </div>
         </div>

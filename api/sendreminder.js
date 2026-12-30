@@ -6,11 +6,12 @@
 //   3. Add to Vercel env vars: RESEND_API_KEY = re_xxxxxxxxxxxx
 //   4. Add your sending domain or use onboarding@resend.dev for testing
 
-import { createClient } from "@supabase/supabase-js";
+const { createClient } = require("@supabase/supabase-js");
+const clerkAuth = require("./_lib/clerkAuth");
 
 async function checkAndIncrementRateLimit(email) {
-  const url = process.env.VITE_SUPABASE_URL;
-  const key = process.env.VITE_SUPABASE_ANON_KEY;
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) return true;
   try {
     const supabase = createClient(url, key);
@@ -32,7 +33,7 @@ async function checkAndIncrementRateLimit(email) {
   }
 }
 
-export default async function handler(req, res) {
+module.exports = async function handler(req, res) {
   if (req.method !== "POST") {
     return res.status(405).json({ error: "Method not allowed" });
   }
@@ -42,7 +43,8 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: "RESEND_API_KEY not configured" });
   }
 
-  const { to, companyName, urgentItems, alertEmail } = req.body;
+  const { to, companyName, urgentItems, alertEmail, orgId } = req.body || {};
+  try { await clerkAuth.requireOrgMember(req, orgId); } catch (err) { return clerkAuth.sendError(res, err); }
 
   if (!to && !alertEmail) {
     return res.status(400).json({ error: "No recipient email provided" });

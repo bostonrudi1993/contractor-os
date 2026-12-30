@@ -177,10 +177,10 @@ export default function Scorecard(p) {
                   reader.onload=async ev=>{
                     const base64=ev.target.result.split(",")[1];
                     try{
-                      const resp=await fetch("/api/claude",{
+                      const resp=await p.authedFetch("/api/claude",{
                         method:"POST",
                         headers:{"Content-Type":"application/json"},
-                        body:JSON.stringify({model:"claude-haiku-4-5",max_tokens:500,base64Data:base64,mediaType:file.type,prompt:"This is an Amazon DSP weekly scorecard. Extract ALL metrics: DART, DCR, POD compliance, Contact Compliance, DNR rate, Customer Escalations, Mentor score, Seatbelt compliance, Speeding, Harsh Braking. Return ONLY a JSON object with snake_case keys and numeric values. No markdown, no code blocks."})
+                        body:JSON.stringify({orgId:p.organization?.id,model:"claude-haiku-4-5",max_tokens:500,base64Data:base64,mediaType:file.type,prompt:"This is an Amazon DSP weekly scorecard. Extract ALL metrics: DART, DCR, POD compliance, Contact Compliance, DNR rate, Customer Escalations, Mentor score, Seatbelt compliance, Speeding, Harsh Braking. Return ONLY a JSON object with snake_case keys and numeric values. No markdown, no code blocks."})
                       });
                       const data=await resp.json();
                       if(!resp.ok||data.error){setScorecardImportError("API error: "+(data.error?.message||data.error||resp.status));setScorecardImporting(false);return;}
