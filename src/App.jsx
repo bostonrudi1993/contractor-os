@@ -313,8 +313,17 @@ function AuthGate() {
   const { organization, isLoaded: orgLoaded } = useOrganization();
   const { userMemberships, isLoaded: listLoaded, setActive } = useOrganizationList({ userMemberships: true });
   const [authView, setAuthView] = useState(()=>{
-    try { return new URLSearchParams(window.location.search).get("view")==="signup"?"signup":"signin"; } catch { return "signin"; }
+    // Someone opening an invite without an account yet arrives with __clerk_status=sign_up.
+    try { const q = new URLSearchParams(window.location.search); return q.get("view")==="signup"||q.get("__clerk_status")==="sign_up"?"signup":"signin"; } catch { return "signin"; }
   });
+  const { signOut: leave } = useClerk();
+  // An invite opened while someone else is signed in on this device. Decided once, when the page opens.
+  const [wrongLogin, setWrongLogin] = useState(null);
+  useEffect(()=>{
+    if (!userLoaded || wrongLogin !== null) return;
+    const q = new URLSearchParams(window.location.search);
+    setWrongLogin(!!isSignedIn && !!q.get("__clerk_ticket") && ["sign_in","sign_up"].includes(q.get("__clerk_status")));
+  },[userLoaded, isSignedIn, wrongLogin]);
 
   // If the user belongs to exactly one company but none is active yet, activate it
   // automatically so they don't have to click anything.
@@ -350,6 +359,10 @@ function AuthGate() {
       </button>
     </div>
   );
+
+  if (wrongLogin) return <PlanError message={`This invite is for a different login. You are signed in as ${user?.primaryEmailAddress?.emailAddress || "someone else"}. Sign out to accept the invite.`}
+    retryLabel="Stay signed in" onRetry={()=>{window.history.replaceState(null,"","/app"); setWrongLogin(false);}}
+    signOut={async()=>{clearLocalCache(); await leave({redirectUrl: window.location.href}); setWrongLogin(false);}}/>;
 
   // Wait until Clerk has finished loading organization info BEFORE deciding anything.
   // (Previously the app could render while this was still loading, which put it in

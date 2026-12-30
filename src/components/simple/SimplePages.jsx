@@ -9,6 +9,7 @@ import { runOf, setCrew, setRun, lastCrewDay, copyCrews, keptPay, syncPayDays, t
 import { Icon, Text, Num, Choice, Sheet } from "./ui.jsx";
 import { STANDBY, drives, withHelp } from "../../routeDay.js";
 import routePages from "./RoutePages.jsx";
+import LoginCard from "./LoginCard.jsx";
 import loadPages from "./LoadPages.jsx";
 
 // The simple version of the app: five pages and one Add button, made for a phone.
@@ -324,6 +325,8 @@ export default function SimplePages(p) {
             <h2>Papers</h2><Papers list={personPapers(d)} onPick={(x) => setOpen({ form: "date", person: d.id, ...x })} />
             {owes.length > 0 && <><h2>Owes</h2><ul className="li">{owes.map(({ debt, left }) => <li key={debt.id}><button onClick={() => go("payroll")}><span><strong>{debt.kind === "advance" ? "Advance" : "Damage"}</strong><span className="dim">{[debt.note, debt.weekly && `${$(debt.weekly)} a week`].filter(Boolean).join(", ")}</span></span><span className="num r r24">{fromCents(left)}</span></button></li>)}</ul></>}
             {claims.length > 0 && <><h2>Damages</h2><ul className="li">{claims.map((c) => <Claim key={c.id} c={c} />)}</ul></>}
+            {p.isRoleOwner() && !locked("users") && jobOf(d) !== "Owner" && <LoginCard key={d.id} d={d} orgId={p.organization.id} authedFetch={p.authedFetch} say={say} openLogins={() => go("users")}
+              saveEmail={(email) => { if (email !== d.email) change({ drivers: (x) => x.map((y) => (y.id === d.id ? { ...y, email } : y)) }); }} />}
           </section>
         </div>
       </>
