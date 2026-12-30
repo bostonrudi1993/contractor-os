@@ -50,13 +50,22 @@ export function copyCrews(dispatches, from, to, trucks, people) {
   }, dispatches);
 }
 
+// The runs someone finished on a day.
+const finished = (dispatches, date, id, byRoute) => dispatches.filter((d) => d.date === date && eq(d.driverId, id) && (d.vehicleName || (byRoute && d.routeName)) && d.status === "completed");
+
+// Pay days still on the sheet for people who no longer have a finished run that day. syncPayDays leaves
+// these alone because a person typed or changed them, so the page asks what to do with them.
+export const keptPay = (sheet, payroll, before, after, date, people, byRoute = false) =>
+  sheet.filter((r) => r.type === "day" && r.date === date && cents(r.rate) > 0 && !(r.runId && payroll.some((p) => p.id === r.runId))
+    && people.some((p) => eq(p.id, r.driverId) && finished(before, date, p.id, byRoute).length && !finished(after, date, p.id, byRoute).length));
+
 // Keeps the pay sheet in step with runs marked Done. Only touches days it added itself:
 // a day you typed, changed, or already paid is left alone.
 // Pay that depends on stops is worked out from the run, and it follows the stops if those change later.
 // byRoute: also count runs that have a route but no truck. byStops: this business type pays people by the stop.
 export function syncPayDays(sheet, payroll, dispatches, date, people, byRoute = false, byStops = false) {
   const paid = (r) => r.runId && payroll.some((p) => p.id === r.runId);
-  const done = (id) => dispatches.filter((d) => d.date === date && eq(d.driverId, id) && (d.vehicleName || (byRoute && d.routeName)) && d.status === "completed");
+  const done = (id) => finished(dispatches, date, id, byRoute);
   return people.reduce((list, p) => {
     const row = list.find((r) => r.type === "day" && r.date === date && eq(r.driverId, p.id));
     const untouched = row && row.autoRate != null && cents(row.rate) === cents(row.autoRate) && !row.note && !paid(row);
