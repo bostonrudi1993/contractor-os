@@ -532,6 +532,7 @@ function ContractorOS() {
   const [subChecking, setSubChecking] = useState(false);  // true right after returning from Stripe
   const [subPending, setSubPending] = useState(false);    // payment made but not confirmed yet
   const [payroll, setPayroll] = useState([]);
+  const [paySheet, setPaySheet] = useState([]);
   const [fuelLog, setFuelLog] = useState([]);
   const [invoices, setInvoices] = useState([]);
   const [odometer, setOdometer] = useState([]);
@@ -540,7 +541,7 @@ function ContractorOS() {
   const [dispatches, setDispatches] = useState([]);
   const [contacts, setContacts] = useState([]);
   const [hosLog, setHosLog] = useState([]);
-  const [payrollSub, setPayrollSub] = useState("runs");
+  const [payrollSub, setPayrollSub] = useState(""); // blank = this company type's usual tab
   const [payrollShowAdd, setPayrollShowAdd] = useState(false);
   const [payrollForm, setPayrollForm] = useState({driverId:"",periodStart:"",periodEnd:"",miles:"",hours:"",stops:"",days:"",loadRevenue:"",manualAmount:"",notes:""});
   const [payrollPreview, setPayrollPreview] = useState(null);
@@ -893,7 +894,7 @@ function ContractorOS() {
     setStopProfitLog, setSettlementLog, setScheduleData, setCoachingLog, setAppearanceLog,
     setDnrLog, setTripSheets, setVanInspectionLog, setBidTracker, setDeadMilesLog, setLoadHistory,
     setWhiteGloveLog, setCalloutLog, setDamageClaims, setFuelCardImports,
-    setAssetsList, setDebtList, setPayablesList, setHealthScoreHistory, setScorecardData, setDbLoaded, setLoadError,
+    setAssetsList, setDebtList, setPayablesList, setHealthScoreHistory, setScorecardData, setPaySheet, setDbLoaded, setLoadError,
   });
 
   const savedState = {
@@ -903,7 +904,7 @@ function ContractorOS() {
     stopProfitLog, settlementLog, scheduleData, coachingLog, appearanceLog, dnrLog,
     tripSheets, vanInspectionLog, bidTracker, deadMilesLog, loadHistory, whiteGloveLog,
     calloutLog, damageClaims, fuelCardImports,
-    assetsList, debtList, payablesList, healthScoreHistory, scorecardData,
+    assetsList, debtList, payablesList, healthScoreHistory, scorecardData, paySheet,
   };
   useDataSaver(db, dbLoaded && isStaff, savedState);
 
@@ -921,7 +922,7 @@ function ContractorOS() {
     loadHistory:setLoadHistory, whiteGloveLog:setWhiteGloveLog, calloutLog:setCalloutLog,
     damageClaims:setDamageClaims, fuelCardImports:setFuelCardImports, assetsList:setAssetsList,
     debtList:setDebtList, payablesList:setPayablesList, healthScoreHistory:setHealthScoreHistory,
-    scorecardData:setScorecardData,
+    scorecardData:setScorecardData, paySheet:setPaySheet,
   };
   syncRef.current.onMerged = (key, update) => {
     const name = Object.keys(KEYS).find(n=>KEYS[n]===key);
@@ -1595,7 +1596,7 @@ function ContractorOS() {
     dotAnswer, setDotAnswer, dotQ, setDotQ,
     pasteText, setPasteText, parsedLoad, setParsedLoad, loadForm, setLoadForm,
     analyzeStep, setAnalyzeStep, analyzeSubTab, setAnalyzeSubTab,
-    payrollSub, setPayrollSub, payrollShowAdd, setPayrollShowAdd,
+    paySheet, setPaySheet, payrollSub, setPayrollSub, payrollShowAdd, setPayrollShowAdd,
     payrollForm, setPayrollForm, payrollPreview, setPayrollPreview, payStub, setPayStub,
     fuelSub, setFuelSub, fuelShowAdd, setFuelShowAdd, fuelForm, setFuelForm,
     invoiceSub, setInvoiceSub, invoiceEditId, setInvoiceEditId, invoiceEditForm, setInvoiceEditForm,

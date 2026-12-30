@@ -6,7 +6,7 @@ export const KEYS = {
   contracts: "cos_contracts", incidents: "cos_incidents", brokers: "cos_brokers",
   loads: "cos_loads", users: "cos_users", currentUser: "cos_current_user",
   notifications: "cos_notifications", filings: "cos_filings",
-  payroll: "cos_payroll", fuelLog: "cos_fuel_log", invoices: "cos_invoices",
+  payroll: "cos_payroll", paySheet: "cos_pay_sheet", fuelLog: "cos_fuel_log", invoices: "cos_invoices",
   odometer: "cos_odometer", tires: "cos_tires", documents: "cos_documents",
   dispatches: "cos_dispatches", contacts: "cos_contacts", hosLog: "cos_hos_log",
   stopProfitLog: "cos_stop_profit", settlementLog: "cos_settlement_log", scheduleData: "cos_schedule_data",

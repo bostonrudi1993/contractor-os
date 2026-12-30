@@ -1,0 +1,481 @@
+import { useEffect, useRef, useState } from "react";
+import { isoDate, parseDay } from "../../dates.js";
+import { isLinkedExpense } from "../../money.js";
+import {
+  KINDS, DAY_NAMES, DEFAULT_WEEK_START, addDays, cents, dayId, debtsOf, describe, fitDeductions, leftOn, makePayRun, money, personWeek, rowsFor, weekStartOf,
+} from "../../paySheet.js";
+
+// Payroll → Pay sheet. Tap the days each person worked; the math lives in src/paySheet.js.
+// Text and buttons are larger than on other screens because this one is used on a phone.
+
+const INK = "#f1ede2", DIM = "#b3aea2", LINE = "#383734", CHANGED = "#f59e0b", BAD = "#ff8a80", OK = "#4ade80";
+const FONT = "system-ui,-apple-system,'Segoe UI',Roboto,sans-serif";
+const HEAD = "'Barlow Condensed',sans-serif";
+const btn = { minHeight: 44, border: `1px solid ${LINE}`, borderRadius: 8, background: "transparent", color: INK, padding: "8px 14px", fontFamily: FONT, fontSize: 16, cursor: "pointer", touchAction: "manipulation" };
+const card = { background: "#1b1b1a", borderRadius: 12, padding: 10, display: "flex", flexDirection: "column", gap: 8, minWidth: 0 };
+const row = { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 };
+const big = { fontFamily: HEAD, fontSize: 30, fontWeight: 700, lineHeight: 1, whiteSpace: "nowrap" };
+const small = { color: DIM, fontSize: 14, margin: 0 };
+const field = { width: "100%", minHeight: 48, border: "1px solid #6b685f", borderRadius: 8, background: "#111", color: INK, padding: "8px 12px", fontSize: 18, fontFamily: FONT };
+const label = { display: "grid", gap: 4, fontSize: 15 };
+
+// "$1,250.50" → 1250.5. Anything that is not a plain amount → NaN.
+const readAmount = (text) => {
+  const t = String(text).replace(/[$,\s]/g, "");
+  return /^\d+(\.\d{1,2})?$/.test(t) ? parseFloat(t) : NaN;
+};
+
+function Amount({ id = "ps-amount", title, value, onChange }) {
+  const step = (n) => onChange(String(Math.max(0, cents(readAmount(value) || 0) + n * 100) / 100));
+  return (
+    <div style={label}>
+      <label htmlFor={id}>{title}</label>
+      <div style={{ display: "grid", gridTemplateColumns: "64px minmax(0,1fr) 64px", gap: 8 }}>
+        <button type="button" style={btn} aria-label="10 less" onClick={() => step(-10)}>−10</button>
+        <input id={id} inputMode="decimal" autoComplete="off" value={value} onChange={(e) => onChange(e.target.value)} style={{ ...field, textAlign: "center" }} />
+        <button type="button" style={btn} aria-label="10 more" onClick={() => step(10)}>+10</button>
+      </div>
+    </div>
+  );
+}
+
+function Sheet({ title, children, onClose }) {
+  const ref = useRef(null);
+  useEffect(() => { if (!ref.current.open) ref.current.showModal(); }, []);
+  return (
+    <dialog ref={ref} className="ps-dialog" onClose={onClose} aria-label={title}>
+      <h2 style={{ fontFamily: HEAD, fontSize: 26, fontWeight: 700, margin: "0 0 12px" }}>{title}</h2>
+      {children}
+    </dialog>
+  );
+}
+
+function Form({ title, onClose, onSave, error, children }) {
+  return (
+    <Sheet title={title} onClose={onClose}>
+      <form noValidate style={{ display: "grid", gap: 14 }} onSubmit={(e) => { e.preventDefault(); onSave(); }}>
+        {children}
+        {error && <p role="alert" style={{ color: BAD, margin: 0 }}>{error}</p>}
+        <div style={{ display: "flex", gap: 8 }}>
+          <button type="button" style={{ ...btn, flex: 1 }} onClick={onClose}>Cancel</button>
+          <button className="ps-main" style={{ ...btn, flex: 1 }}>Save</button>
+        </div>
+      </form>
+    </Sheet>
+  );
+}
+
+function DayForm({ person, item, onSave, onClear, onClose }) {
+  const [rate, setRate] = useState(String(item.rate));
+  const [note, setNote] = useState(item.note || "");
+  const [error, setError] = useState("");
+  const day = parseDay(item.date).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" });
+  return (
+    <Form title={`${person.name}, ${day}`} onClose={onClose} error={error} onSave={() => {
+      const r = readAmount(rate);
+      if (!(r > 0)) return setError("Enter a rate above 0, such as 220.");
+      onSave({ rate: r, note: note.trim() });
+    }}>
+      <p style={small}>Only this day changes. The usual rate stays {money(cents(person.rate))}.</p>
+      <Amount title="Rate for this day" value={rate} onChange={setRate} />
+      <label style={label}>Why (optional)
+        <input value={note} maxLength={80} autoComplete="off" placeholder="Long route, extra helper…" onChange={(e) => setNote(e.target.value)} style={field} />
+      </label>
+      <button type="button" style={btn} onClick={onClear}>Didn’t work this day</button>
+    </Form>
+  );
+}
+
+// Adds or edits a bonus, or a debt (damages or an advance) and how much of it to take off this week.
+function ExtraForm({ person, bonus, debt, paidBefore = 0, payBefore, suggest, onSave, onRemove, onClose }) {
+  const editing = bonus || debt;
+  const [type, setType] = useState(bonus ? "bonus" : debt?.kind || "damages");
+  const [amount, setAmount] = useState(editing ? String(editing.amount) : "");
+  const [take, setTake] = useState(debt ? String(suggest) : null); // null = all of it
+  const [note, setNote] = useState(editing?.note || "");
+  const [error, setError] = useState("");
+  const isDebt = type !== "bonus";
+  const total = readAmount(amount);
+  const takeText = take ?? amount;
+  const left = cents(total) - paidBefore - cents(readAmount(takeText));
+  return (
+    <Form title={editing ? `${person.name}, ${KINDS[type].label.toLowerCase()}` : person.name} onClose={onClose} error={error} onSave={() => {
+      if (!(total > 0)) return setError("Enter an amount above 0, such as 60.");
+      const now = isDebt ? readAmount(takeText) : 0;
+      if (!(now >= 0)) return setError("Enter how much to take off this week. It can be 0.");
+      if (isDebt && left < 0) return setError(`That is ${money(-left)} more than they owe.`);
+      onSave({ type, amount: total, take: now, note: note.trim() });
+    }}>
+      {!editing && (
+        <div role="group" aria-label="Type" style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 6 }}>
+          {Object.entries(KINDS).map(([k, v]) => (
+            <button key={k} type="button" aria-pressed={type === k} onClick={() => setType(k)}
+              style={{ ...btn, padding: 4, ...(type === k ? { background: INK, color: "#111", fontWeight: 600 } : {}) }}>{v.label}</button>
+          ))}
+        </div>
+      )}
+      <Amount id="ps-amount" title={isDebt ? "Full amount owed" : "Bonus to add"} value={amount} onChange={setAmount} />
+      {isDebt && (
+        <>
+          <Amount id="ps-take" title="Take off this week" value={takeText} onChange={setTake} />
+          <p style={small} aria-live="polite">
+            Pay this week before this is {money(payBefore)}.{" "}
+            {paidBefore > 0 && `${money(paidBefore)} was taken off in other weeks. `}
+            {left > 0 ? `${money(left)} will carry over.` : left === 0 && total > 0 ? "This clears it." : ""}
+          </p>
+        </>
+      )}
+      <label style={label}>Note (optional)
+        <input value={note} maxLength={80} autoComplete="off" onChange={(e) => setNote(e.target.value)} style={field} />
+      </label>
+      {editing && onRemove && <button type="button" style={btn} onClick={onRemove}>{debt ? "Delete all of this" : "Remove this"}</button>}
+      {debt && !onRemove && <p style={small}>Part of this is in a paid week, so it can’t be deleted.</p>}
+    </Form>
+  );
+}
+
+function PersonForm({ person, canUpdateWeek, onSave, onRemove, onClose }) {
+  const [name, setName] = useState(person?.name || "");
+  const [rate, setRate] = useState(person?.rate > 0 ? String(person.rate) : "");
+  const [week, setWeek] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <Form title={person ? "Edit person" : "Add a person"} onClose={onClose} error={error} onSave={() => {
+      const r = readAmount(rate);
+      if (!name.trim()) return setError("Enter a name.");
+      if (!(r > 0)) return setError("Enter a daily rate above 0, such as 180.");
+      onSave({ name: name.trim(), rate: r, week });
+    }}>
+      <label style={label}>Name
+        <input value={name} maxLength={60} autoComplete="off" onChange={(e) => setName(e.target.value)} style={field} />
+      </label>
+      <Amount title="Usual daily rate" value={rate} onChange={setRate} />
+      {person && <p style={small}>Days already tapped keep the rate they had.</p>}
+      {canUpdateWeek && (
+        <label style={{ display: "flex", gap: 10, alignItems: "center", minHeight: 44, fontSize: 15 }}>
+          <input type="checkbox" checked={week} onChange={(e) => setWeek(e.target.checked)} style={{ width: 22, height: 22, flexShrink: 0 }} />
+          Use the new rate for this week’s usual days too
+        </label>
+      )}
+      {person && <button type="button" style={btn} onClick={onRemove}>No longer works here</button>}
+      {!person && <p style={small}>This also adds them to your Drivers screen.</p>}
+    </Form>
+  );
+}
+
+export default function PaySheet({ accent, drivers, setDrivers, payroll, setPayroll, setExpenses, paySheet, setPaySheet, settings, setSettings }) {
+  const today = isoDate();
+  const startsOn = settings.payWeekStart ?? DEFAULT_WEEK_START;
+  // A day inside the week on screen. Opens on last week if someone there still needs paying.
+  const [viewDay, setViewDay] = useState(() => {
+    const last = addDays(weekStartOf(today, startsOn), -7);
+    const owed = [...new Set(paySheet.map((r) => r.driverId))].some((id) => personWeek(paySheet, payroll, id, last).open.length);
+    return owed ? last : today;
+  });
+  const [listView, setListView] = useState(false);
+  const [open, setOpen] = useState(null); // which form is showing
+  const [toast, setToast] = useState(null);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 6000);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const start = weekStartOf(viewDay, startsOn);
+  const dates = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+  const fmt = (d) => parseDay(d).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  const week = `${fmt(start)} to ${fmt(dates[6])}`;
+
+  // People paid by the day, plus anyone else with days this week (even if since removed).
+  const daily = drivers.filter((d) => d.status === "active" && d.payType === "per_day");
+  const others = drivers.filter((d) => d.status === "active" && d.payType !== "per_day").length;
+  const people = daily.map((d) => ({ id: d.id, name: d.name, rate: parseFloat(d.payRate) || 0, driver: d }));
+  paySheet.forEach((r) => {
+    if (r.type === "debt" || r.date < start || r.date > dates[6] || people.some((p) => String(p.id) === String(r.driverId))) return;
+    const d = drivers.find((x) => String(x.id) === String(r.driverId));
+    people.push({ id: r.driverId, name: d?.name || r.name, rate: parseFloat(d?.payRate) || parseFloat(r.rate) || 0, driver: d, gone: true });
+  });
+  const list = people.map((p) => ({ ...p, week: personWeek(paySheet, payroll, p.id, start), debts: debtsOf(paySheet, p.id, dates[6]) }));
+  const active = list.filter((p) => p.week.rows.length);
+  const unpaid = active.filter((p) => !p.week.settled);
+  const left = unpaid.reduce((sum, p) => sum + p.week.due.send, 0);
+
+  const say = (text, undo) => setToast({ text, undo });
+  const close = () => setOpen(null);
+  const addRow = (r) => setPaySheet((s) => [...s.filter((x) => x.id !== r.id), r]);
+  const editRow = (id, change) => setPaySheet((s) => s.map((r) => (r.id === id ? { ...r, ...change } : r)));
+  const removeRow = (r, text) => { setPaySheet((s) => s.filter((x) => x.id !== r.id)); say(text, () => addRow(r)); };
+  const dayRow = (p, date) => ({ id: dayId(p.id, date), type: "day", driverId: p.id, name: p.name, date, rate: p.rate, note: "", runId: null });
+
+  const locked = (p) => say(`${p.name} is marked paid for this week. Undo that on the pay list to change it.`);
+  const tapDay = (p, date) => {
+    const r = p.week.rows.find((x) => x.type === "day" && x.date === date);
+    if (p.week.settled || (r && p.week.isPaidRow(r))) return locked(p);
+    if (r) return setOpen({ form: "day", person: p, item: r });
+    if (!(p.rate > 0)) return setOpen({ form: "person", person: p }); // no usual rate yet
+    setToast(null);
+    addRow(dayRow(p, date));
+  };
+
+  const undoPaid = (runs) => {
+    setPayroll((s) => s.filter((r) => !runs.some((x) => x.id === r.id)));
+    setExpenses((s) => s.filter((e) => !runs.some((run) => isLinkedExpense(e, "payroll", run, run.gross))));
+  };
+  const markPaid = (p) => {
+    const { run, expense } = makePayRun({ driverId: p.id, name: p.name, payRate: p.rate, open: p.week.open, start, today, payroll });
+    const ids = p.week.open.map((r) => r.id);
+    setPayroll((s) => [run, ...s.filter((r) => r.id !== run.id)]);
+    if (expense) setExpenses((s) => [expense, ...s.filter((e) => e.id !== expense.id)]);
+    setPaySheet((s) => s.map((r) => (ids.includes(r.id) ? { ...r, runId: run.id } : r)));
+    say(`${p.name} marked paid`, () => undoPaid([run]));
+  };
+
+  const savePerson = (p, { name, rate, week: wholeWeek }) => {
+    if (!p) setDrivers((s) => [...s, { name, route: "", payType: "per_day", payRate: String(rate), ytdPay: "", phone: "", hireDate: "", status: "active", id: Date.now(), incidents: [], scores: [] }]);
+    else {
+      setDrivers((s) => s.map((d) => (String(d.id) === String(p.id) ? { ...d, name, payRate: String(rate) } : d)));
+      if (wholeWeek) {
+        const ids = p.week.open.filter((r) => r.type === "day" && cents(r.rate) === cents(p.rate)).map((r) => r.id);
+        setPaySheet((s) => s.map((r) => (ids.includes(r.id) ? { ...r, rate } : r)));
+      }
+    }
+    close();
+  };
+  const retire = (p) => {
+    const set = (status) => setDrivers((s) => s.map((d) => (String(d.id) === String(p.id) ? { ...d, status } : d)));
+    set("terminated"); close();
+    const owes = paySheet.filter((r) => r.type === "debt" && String(r.driverId) === String(p.id)).reduce((sum, r) => sum + Math.max(0, leftOn(paySheet, r)), 0);
+    say(`${p.name} is off the list. ${owes ? `${money(owes)} is still owed.` : "Past pay is kept."}`, () => set("active"));
+  };
+
+  // The form for a debt, whether or not some of it comes off this week.
+  const openDebt = (p, debt) => {
+    const mine = p.week.rows.find((r) => r.debtId === debt.id);
+    if (p.week.settled || (mine && p.week.isPaidRow(mine))) return locked(p);
+    const others = paySheet.filter((r) => r.debtId === debt.id && r.id !== mine?.id);
+    const before = others.filter((r) => r.date < start).sort((a, b) => b.date.localeCompare(a.date))[0];
+    const left = leftOn(paySheet, debt) / 100;
+    setOpen({
+      form: "extra", person: p, debt, thisWeek: mine,
+      paidBefore: others.reduce((sum, r) => sum + cents(r.amount), 0),
+      payBefore: p.week.due.net + cents(mine?.amount),
+      suggest: mine ? mine.amount : Math.min(left, before ? before.amount : left), // same as last time
+      canDelete: !others.some((r) => payroll.some((x) => x.id === r.runId)),
+    });
+  };
+  const saveExtra = ({ person: p, bonus, debt, thisWeek }, { type, amount, take, note }) => {
+    const base = { driverId: p.id, name: p.name, date: start, note };
+    if (type === "bonus") {
+      if (bonus) editRow(bonus.id, { amount, note });
+      else addRow({ id: `bonus-${p.id}-${Date.now()}`, type, amount, runId: null, ...base });
+    } else {
+      const owed = debt ? { ...debt, amount, note } : { id: `debt-${p.id}-${Date.now()}`, type: "debt", kind: type, amount, ...base };
+      const part = take > 0 && { id: `${owed.id}-${start}`, ...thisWeek, type, amount: take, debtId: owed.id, runId: null, ...base };
+      setPaySheet((s) => [
+        ...s.filter((r) => ![owed.id, thisWeek?.id, part && part.id].includes(r.id)).map((r) => (r.debtId === owed.id ? { ...r, note } : r)),
+        owed, ...(part ? [part] : []),
+      ]);
+    }
+    close();
+  };
+  const removeExtra = ({ bonus, debt }) => {
+    const gone = paySheet.filter((r) => (debt ? r.id === debt.id || r.debtId === debt.id : r.id === bonus.id));
+    const ids = gone.map((r) => r.id);
+    setPaySheet((s) => s.filter((r) => !ids.includes(r.id)));
+    say("Removed", () => setPaySheet((s) => [...s.filter((r) => !ids.includes(r.id)), ...gone]));
+    close();
+  };
+  const fit = (p) => {
+    const lower = fitDeductions(p.week.open), was = p.week.open;
+    const ids = Object.keys(lower);
+    setPaySheet((s) => s.map((r) => (r.id in lower ? { ...r, amount: lower[r.id] } : r)).filter((r) => !ids.includes(r.id) || r.amount > 0));
+    say("Lowered to fit. The rest carries over.", () => setPaySheet((s) => [...s.filter((r) => !ids.includes(r.id)), ...was.filter((r) => ids.includes(r.id))]));
+  };
+
+  const lastWeek = daily.length && !active.length
+    ? people.filter((p) => p.rate > 0).flatMap((p) => rowsFor(paySheet, p.id, addDays(start, -7)).filter((r) => r.type === "day").map((r) => dayRow(p, addDays(r.date, 7))))
+    : [];
+  const copyLastWeek = () => {
+    const ids = lastWeek.map((r) => r.id);
+    setPaySheet((s) => [...s.filter((r) => !ids.includes(r.id)), ...lastWeek]);
+    say("Filled in at usual rates", () => setPaySheet((s) => s.filter((r) => !ids.includes(r.id))));
+  };
+
+  const copy = async (text, done) => {
+    try { await navigator.clipboard.writeText(text); say(done); }
+    catch { setOpen({ form: "copy", text }); }
+  };
+  const sent = (p) => p.week.paid + p.week.due.send;
+  const copyList = () => copy([
+    `Pay for ${week}`,
+    ...active.map((p) => `${p.name}: ${money(sent(p))} (${describe(p.week.rows)})${p.week.settled ? " PAID" : ""}`),
+    `Total: ${money(active.reduce((sum, p) => sum + sent(p), 0))}`,
+  ].join("\n"), "List copied");
+
+  const dayCard = (p) => {
+    const w = p.week;
+    const noted = w.rows.filter((r) => r.type === "day" && r.note);
+    const extras = w.rows.filter((r) => r.type !== "day");
+    const total = w.paid + w.due.net;
+    const waiting = p.debts.filter((d) => d.left > 0 && !extras.some((r) => r.debtId === d.debt.id));
+    const left = (r) => p.debts.find((d) => d.debt.id === r.debtId)?.left || 0;
+    const line = { ...btn, border: 0, padding: 0, width: "100%", textAlign: "left", fontSize: 14, textDecoration: "underline", textUnderlineOffset: 4 };
+    return (
+      <section key={p.id} style={card} aria-label={p.name}>
+        <div style={row}>
+          <button style={{ ...btn, border: 0, padding: "0 4px", textAlign: "left", flex: 1, minWidth: 0, lineHeight: 1.25 }} disabled={!p.driver} onClick={() => setOpen({ form: "person", person: p })}>
+            <span style={{ display: "block", fontSize: 18, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</span>
+            <span style={small}>{p.rate > 0 ? `${money(cents(p.rate))} a day` : "Tap to set a daily rate"}</span>
+          </button>
+          <div style={{ textAlign: "right" }}>
+            <div style={{ ...big, color: total < 0 ? BAD : INK }}>{money(total)}</div>
+            {w.settled ? <span style={{ color: OK, fontSize: 14, fontWeight: 600 }}>✓ Paid</span>
+              : w.runs.length > 0 && <span style={{ color: CHANGED, fontSize: 14 }}>{money(w.due.send)} still to pay</span>}
+          </div>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(7,minmax(0,1fr))", gap: 4 }}>
+          {dates.map((date) => {
+            const r = w.rows.find((x) => x.type === "day" && x.date === date);
+            const changed = r && (cents(r.rate) !== cents(p.rate) || r.note);
+            const name = parseDay(date).toLocaleDateString("en-US", { weekday: "short" });
+            return (
+              <button key={date} onClick={() => tapDay(p, date)} aria-label={`${p.name}, ${name} ${fmt(date)}, ${r ? money(cents(r.rate)) : "not worked"}`}
+                style={{ ...btn, padding: "4px 0", minHeight: 56, fontSize: 13, lineHeight: 1.2, color: r ? (changed ? "#2b1c00" : "#3b3831") : DIM, background: r ? (changed ? CHANGED : INK) : "transparent", borderColor: r ? (changed ? CHANGED : INK) : LINE }}>
+                {name}<b style={{ display: "block", fontFamily: HEAD, fontSize: 19, color: r ? "#111" : DIM }}>{r ? r.rate : "–"}</b>
+              </button>
+            );
+          })}
+        </div>
+        {(noted.length > 0 || extras.length > 0 || waiting.length > 0) && (
+          <ul style={{ listStyle: "none", margin: 0, padding: "0 4px", fontSize: 14, overflowWrap: "anywhere" }}>
+            {noted.map((r) => <li key={r.id} style={{ padding: "4px 0" }}>{parseDay(r.date).toLocaleDateString("en-US", { weekday: "short" })} {money(cents(r.rate))}: {r.note}</li>)}
+            {extras.map((r) => (
+              <li key={r.id}>
+                <button style={line} onClick={() => {
+                  const debt = p.debts.find((d) => d.debt.id === r.debtId)?.debt;
+                  if (debt) openDebt(p, debt);
+                  else if (w.isPaidRow(r)) locked(p);
+                  else setOpen({ form: "extra", person: p, bonus: r });
+                }}>
+                  {KINDS[r.type].label} {KINDS[r.type].sign < 0 ? "−" : "+"}{money(cents(r.amount))}{r.note ? `: ${r.note}` : ""}{left(r) > 0 ? ` (${money(left(r))} still owed)` : ""}
+                </button>
+              </li>
+            ))}
+            {waiting.map(({ debt, left: owed }) => (
+              <li key={debt.id}>
+                <button style={{ ...line, color: CHANGED }} onClick={() => openDebt(p, debt)}>
+                  Owes {money(owed)}, {KINDS[debt.kind].label.toLowerCase()}{debt.note ? `: ${debt.note}` : ""}{w.settled ? "" : ". Tap to take some off"}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {!w.settled && <button style={{ ...btn, alignSelf: "flex-start", fontSize: 15, color: DIM }} onClick={() => setOpen({ form: "extra", person: p, payBefore: w.due.net })}>Damages, advance or bonus</button>}
+      </section>
+    );
+  };
+
+  const payCard = (p) => {
+    const w = p.week, due = w.due;
+    return (
+      <section key={p.id} style={card} aria-label={p.name}>
+        <div style={row}>
+          <div style={{ minWidth: 0 }}>
+            <strong style={{ fontSize: 18, fontWeight: 600 }}>{p.name}</strong>
+            <p style={small}>{describe(w.settled ? w.rows : w.open)}</p>
+          </div>
+          <div style={big}>{money(w.settled ? w.paid : due.send)}</div>
+        </div>
+        {!w.settled && due.net < 0 && <p style={{ color: BAD, margin: 0, fontSize: 15 }}>Deductions are {money(-due.net)} more than the pay. Lower them to fit, and the rest carries over.</p>}
+        {!w.settled && w.runs.length > 0 && <p style={small}>{money(w.paid)} was already paid for this week.</p>}
+        {w.settled ? (
+          <div style={row}>
+            <span style={{ color: OK, fontWeight: 600 }}>✓ Paid</span>
+            <button style={btn} onClick={() => undoPaid(w.runs)}>Not paid yet</button>
+          </div>
+        ) : (
+          <div style={{ display: "flex", gap: 8 }}>
+            {due.send > 0 && <button style={{ ...btn, flex: 1 }} onClick={() => copy((due.send / 100).toFixed(2), `Copied ${(due.send / 100).toFixed(2)} for ${p.name}`)}>Copy amount</button>}
+            <button className="ps-main" style={{ ...btn, flex: 1 }} onClick={() => (due.net < 0 ? fit(p) : markPaid(p))}>{due.net < 0 ? "Lower to fit" : due.send > 0 ? "Mark paid" : "Mark done"}</button>
+          </div>
+        )}
+      </section>
+    );
+  };
+
+  const move = (n) => { setToast(null); setViewDay(addDays(viewDay, n)); };
+  const done = active.length - unpaid.length;
+  return (
+    <div style={{ fontFamily: FONT, fontSize: 16, lineHeight: 1.4, color: INK, maxWidth: 1000, margin: "0 auto", padding: "16px 16px 110px" }}>
+      <style>{`
+        .ps-main{background:${accent}!important;border-color:${accent}!important;color:#0a0a0a!important;font-weight:600}
+        .ps-dialog{border:0;color:${INK};background:#262521;width:100%;max-width:480px;margin:auto auto 0;border-radius:16px 16px 0 0;padding:20px 16px calc(24px + env(safe-area-inset-bottom,0px));max-height:92vh;overflow:auto;font-family:${FONT}}
+        .ps-dialog::backdrop{background:rgba(0,0,0,.67)}
+        .ps-dialog button:focus-visible,.ps-dialog input:focus-visible,.ps button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+        @media(min-width:700px){.ps-dialog{margin:auto;border-radius:16px}}
+      `}</style>
+      <div className="ps">
+        <h1 style={{ fontFamily: HEAD, fontSize: 32, fontWeight: 800, lineHeight: 1.05, margin: 0 }}>{listView ? "Pay list" : "Weekly pay"}</h1>
+        <div style={{ ...row, margin: "14px 0" }}>
+          <button style={{ ...btn, width: 52, fontSize: 20, padding: 0 }} aria-label="Previous week" onClick={() => move(-7)}>‹</button>
+          <b style={{ fontSize: 18, textAlign: "center" }}>{week}</b>
+          <button style={{ ...btn, width: 52, fontSize: 20, padding: 0 }} aria-label="Next week" onClick={() => move(7)}>›</button>
+        </div>
+        <p style={{ ...small, marginBottom: 12 }}>{listView
+          ? "Pay each person from your bank, then mark them paid here. The app doesn’t send money."
+          : "Tap a day worked. Tap it again to change that day’s rate or clear it."}</p>
+        {!listView && !list.length && <p>Add the people you pay by the day, then tap the days they worked.</p>}
+        {listView && !active.length && <p>No days yet this week. Go back and tap the days people worked.</p>}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(min(100%,328px),1fr))", gap: 12 }}>
+          {listView ? active.map(payCard) : list.map(dayCard)}
+        </div>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, margin: "14px 0" }}>
+          {listView ? active.length > 0 && <button style={btn} onClick={copyList}>Copy whole list</button> : (
+            <>
+              {lastWeek.length > 0 && <button className="ps-main" style={btn} onClick={copyLastWeek}>Same days as last week</button>}
+              <button style={btn} onClick={() => setOpen({ form: "person" })}>Add a person</button>
+              <label style={{ ...small, display: "flex", alignItems: "center", gap: 8 }}>Pay week starts on
+                <select value={startsOn} onChange={(e) => { const day = Number(e.target.value); setSettings((s) => ({ ...s, payWeekStart: day })); }}
+                  style={{ ...btn, background: "#111" }}>
+                  {DAY_NAMES.map((n, i) => <option key={n} value={i}>{n}</option>)}
+                </select>
+              </label>
+            </>
+          )}
+        </div>
+        {!listView && others > 0 && <p style={small}>{others === 1 ? "1 active driver isn’t" : `${others} active drivers aren’t`} paid by the day, so {others === 1 ? "they’re" : "they are"} not shown. Change the pay type in Drivers to add them.</p>}
+        <div style={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 100, background: "#262521", borderTop: `1px solid ${LINE}`, padding: "12px 16px calc(12px + env(safe-area-inset-bottom,0px))" }}>
+          {toast && (
+            <div role="status" style={{ ...row, position: "absolute", left: 16, right: 16, bottom: "calc(100% + 10px)", maxWidth: 448, margin: "0 auto", minHeight: 56, background: INK, color: "#111", borderRadius: 10, padding: "6px 6px 6px 16px" }}>
+              <span>{toast.text}</span>
+              {toast.undo && <button style={{ ...btn, color: "#111", fontWeight: 600, borderColor: "#999" }} onClick={() => { toast.undo(); setToast(null); }}>Undo</button>}
+            </div>
+          )}
+          <div style={{ ...row, maxWidth: 968, margin: "0 auto" }}>
+            <div>
+              <p style={small}>{active.length && !unpaid.length ? "Everyone is paid" : done ? `Left to pay, ${done} of ${active.length} paid` : "Total to pay"}</p>
+              <div style={big}>{money(left)}</div>
+            </div>
+            <button className="ps-main" style={btn} onClick={() => { setListView(!listView); setToast(null); window.scrollTo(0, 0); }}>{listView ? "Back to days" : "Go to pay list"}</button>
+          </div>
+        </div>
+      </div>
+
+      {open?.form === "day" && <DayForm {...open} onClose={close}
+        onSave={(v) => { editRow(open.item.id, v); close(); }}
+        onClear={() => { removeRow(open.item, `Day cleared for ${open.person.name}`); close(); }} />}
+      {open?.form === "extra" && <ExtraForm {...open} onClose={close} onSave={(v) => saveExtra(open, v)}
+        onRemove={open.debt && !open.canDelete ? null : () => removeExtra(open)} />}
+      {open?.form === "person" && <PersonForm person={open.person} onClose={close}
+        canUpdateWeek={open.person?.week.open.some((r) => r.type === "day" && cents(r.rate) === cents(open.person.rate))}
+        onSave={(v) => savePerson(open.person, v)} onRemove={() => retire(open.person)} />}
+      {open?.form === "copy" && (
+        <Sheet title="Copy this" onClose={close}>
+          <p style={small}>This phone blocked copying. Press and hold the text.</p>
+          <p style={{ whiteSpace: "pre-wrap", userSelect: "all" }}>{open.text}</p>
+          <button style={btn} onClick={close}>Close</button>
+        </Sheet>
+      )}
+    </div>
+  );
+}

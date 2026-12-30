@@ -1,4 +1,5 @@
 import { SEGMENTS } from "../../config/segments.js";
+import { DAY_NAMES, DEFAULT_WEEK_START } from "../../paySheet.js";
 
 export default function Settings({seg, accent, S, settings, setSettings, segment, organization, currentTier, TIERS, onUpgrade}) {
   return (
@@ -25,6 +26,14 @@ export default function Settings({seg, accent, S, settings, setSettings, segment
               <div key={f}><label style={S.label}>{lbl}</label><input value={settings[f]||""} onChange={e=>setSettings(p=>({...p,[f]:e.target.value}))} placeholder={ph} style={S.input}/></div>
             ))}
           </div>
+        </div>
+        <div style={{...S.card,marginBottom:16}}>
+          <div style={{fontSize:10,color:"#999",letterSpacing:"0.2em",textTransform:"uppercase",marginBottom:14}}>Payroll</div>
+          <label htmlFor="pay-week-start" style={S.label}>Pay week starts on</label>
+          <select id="pay-week-start" value={settings.payWeekStart??DEFAULT_WEEK_START} onChange={e=>{const day=Number(e.target.value);setSettings(p=>({...p,payWeekStart:day}));}} style={{...S.input,maxWidth:220}}>
+            {DAY_NAMES.map((n,i)=><option key={n} value={i}>{n}</option>)}
+          </select>
+          <div style={{fontSize:11,color:"#999",marginTop:6}}>Used by Payroll → Pay Sheet for your whole company. Days already entered stay on their dates.</div>
         </div>
         {(segment==="lastmile"||segment==="fedex")&&(
           <div style={{...S.card,marginBottom:16}}>
