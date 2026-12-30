@@ -234,7 +234,7 @@ export default function Scorecard(p) {
               <div style={S.card}>
                 <div style={{fontFamily:"'Barlow Condensed',sans-serif",fontSize:16,fontWeight:700,color:"#e8e4d8",marginBottom:12}}>Score History</div>
                 <div style={{display:"flex",flexDirection:"column",gap:6}}>
-                  {[...scorecardData].sort((a,b)=>new Date(b.week)-new Date(a.week)).slice(0,8).map(week=>{
+                  {scorecardData.filter(w=>metrics.some(m=>w[m.key])).sort((a,b)=>new Date(b.week)-new Date(a.week)).slice(0,8).map(week=>{
                     const weekAvg = metrics.reduce((sum,m)=>{
                       const v=parseFloat(week[m.key]||0);
                       return sum+(m.unit==="%"?v:Math.min((v/m.target)*100,100));
