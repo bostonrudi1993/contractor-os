@@ -10,6 +10,7 @@ import { Icon, Text, Num, Choice, Sheet } from "./ui.jsx";
 import { STANDBY, drives, withHelp } from "../../routeDay.js";
 import routePages from "./RoutePages.jsx";
 import loadPages from "./LoadPages.jsx";
+import PhoneTour, { tourSteps } from "./PhoneTour.jsx";
 
 // The simple version of the app: five pages and one Add button, made for a phone.
 // Used by every contractor type. What only FedEx Ground, Amazon and USPS contractors have is in RoutePages.jsx and TripPages.jsx,
@@ -430,7 +431,7 @@ export default function SimplePages(p) {
           <li key={id}><button className="chev" onClick={() => (locked(id) ? p.onLocked(id) : go(id))}><span style={{ flex: 1 }}><strong>{name}</strong><span className="dim">{locked(id) ? "Not in your plan yet" : text}</span></span></button></li>
         ))}</ul></section>
       ))}</div>
-      <div className="wrap">{p.onSwitchType && <button onClick={p.onSwitchType}>Switch business type</button>}<button onClick={() => p.signOut()}>Sign out</button></div>
+      <div className="wrap"><button className="sx-phone" onClick={() => p.setTour(true)}>Show me around</button>{p.onSwitchType && <button onClick={p.onSwitchType}>Switch business type</button>}<button onClick={() => p.signOut()}>Sign out</button></div>
     </>
   );
 
@@ -674,11 +675,12 @@ export default function SimplePages(p) {
       <div className="sx">
         <nav className="sx-nav" aria-label="Pages">
           <div className="sx-brand"><strong className="num r24">ContractorOS</strong><p className="dim">{settings.companyName}</p></div>
-          {(otr ? TABS_OTR : TABS).map(([id, text, icon]) => <button key={id} aria-current={tab === id ? "page" : undefined} onClick={() => { if (id === "dashboard") setPicked(null); go(id); }}><Icon name={icon} />{vans(text)}</button>)}
+          {(otr ? TABS_OTR : TABS).map(([id, text, icon]) => <button key={id} data-tour={id} aria-current={tab === id ? "page" : undefined} onClick={() => { if (id === "dashboard") setPicked(null); go(id); }}><Icon name={icon} />{vans(text)}</button>)}
         </nav>
-        {page && !locked(screen) && <button className="main sx-add" onClick={() => setOpen({ form: "add" })}><Icon name="add" />Add</button>}
+        {page && !locked(screen) && <button className="main sx-add" data-tour="add" onClick={() => setOpen({ form: "add" })}><Icon name="add" />Add</button>}
         {toast && <div className="sx-toast" role="status"><span>{toast.text}</span>{toast.undo && <button onClick={() => { toast.undo(); setToast(null); }}>Undo</button>}</div>}
         {open && Forms()}
+        {p.tour && <PhoneTour steps={tourSteps({ segment: p.segment, locked, vans })} go={go} onClose={() => p.setTour(false)} onNoMenu={() => p.setTour(false, false)} />}
         {kept.length > 0 && <KeptPay rows={kept} near={near} onClose={() => setKept([])} onRemove={(ids) => change({ paySheet: (s) => s.filter((r) => !ids.includes(r.id)) }, "Removed from the pay sheet")} />}
       </div>
     </div>
