@@ -12,7 +12,7 @@ const WHY = [["usps", "USPS"], ["us", "Us"], ["road", "Weather or traffic"]];
 const whole = (n) => n == null || (n >= 0 && n % 1 === 0);
 
 export default function tripPages(x) {
-  const { p, D, today, drivers, working, trucks, eq, names, near, go, locked, setOpen, close, change, changeRuns, doneText, newId, dayBar, Attention, Locked, addTruck, Photo, shrink, days, person, clock, low, s_, paidOnStops } = x;
+  const { p, D, today, drivers, working, trucks, eq, names, near, go, locked, setOpen, close, change, changeRuns, doneText, newId, dayBar, Setup, Attention, Locked, Photo, shrink, days, person, clock, low, s_, paidOnStops } = x;
   const { routes, dispatches, calloutLog } = p;
   const byId = (id) => dispatches.find((d) => d.id === id);
   const later = daysUntil(D) > 0;
@@ -30,11 +30,8 @@ export default function tripPages(x) {
         {dayBar()}
         <div className="two">
           <section className="stack">
-            {locked("dispatch") ? <Locked what="Daily trips" id="dispatch" /> : !routes.length || !working.length ? (
-              <div className="card"><strong>Set up your board</strong><p className="dim">Add your usual trips and people once. Then each day you only change what is different.</p>
-                <div className="acts"><button className={routes.length ? "" : "main"} onClick={() => setOpen({ form: "usual" })}>Add a trip</button><button className={routes.length ? "main" : ""} onClick={() => setOpen({ form: "person" })}>Add a person</button></div>
-                {!trucks.length && <button onClick={addTruck}>Add a truck</button>}</div>
-            ) : <p className="dim">{list.length ? `${s_(list.length, "trip")}, ${s_(miles, "mile")}, ${late} late` : `No trips run ${low(near(D))}.`}</p>}
+            {Setup()}
+            {locked("dispatch") ? <Locked what="Daily trips" id="dispatch" /> : routes.length > 0 && working.length > 0 && <p className="dim">{list.length ? `${s_(list.length, "trip")}, ${s_(miles, "mile")}, ${late} late` : `No trips run ${low(near(D))}.`}</p>}
             {!locked("dispatch") && <>
               {on > 0 && need.length > 0 && <p className="bad">{s_(need.length, "trip")} {need.length === 1 ? "needs" : "need"} a driver. {free.length ? `Free: ${names(free.map((d) => d.name))}` : "Everyone has a trip already."}</p>}
               {canFill && <button className="main" onClick={() => changeRuns(fill, "Usual drivers filled in")}>Fill in the usual drivers</button>}

@@ -11,6 +11,8 @@ import { STANDBY, drives, withHelp } from "../../routeDay.js";
 import routePages from "./RoutePages.jsx";
 import LoginCard from "./LoginCard.jsx";
 import loadPages from "./LoadPages.jsx";
+import PhoneTour, { tourSteps } from "./PhoneTour.jsx";
+import { needsSetup, setupSteps } from "./setupSteps.js";
 
 // The simple version of the app: five pages and one Add button, made for a phone.
 // Used by every contractor type. What only FedEx Ground, Amazon and USPS contractors have is in RoutePages.jsx and TripPages.jsx,
@@ -254,10 +256,8 @@ export default function SimplePages(p) {
         {dayBar()}
         <div className="two">
           <section className="stack">
-            {locked("dispatch") ? <Locked what="Daily crews" id="dispatch" /> : !trucks.length || !working.length ? (
-              <div className="card"><strong>Set up your board</strong><p className="dim">Add your trucks and people once. Then each day you only pick who is on which truck.</p>
-                <div className="acts"><button className={trucks.length ? "" : "main"} onClick={() => addTruck()}>Add a truck</button><button className={trucks.length ? "main" : ""} onClick={() => setOpen({ form: "person" })}>Add a person</button></div></div>
-            ) : <p className="dim">{out.length ? `${out.length} ${out.length === 1 ? "truck" : "trucks"}, ${on.size} ${on.size === 1 ? "person" : "people"}, ${out.reduce((s, r) => s + r.stops, 0)} stops` : `Nobody is on a truck ${daysUntil(D) === 0 ? "today" : daysUntil(D) === 1 ? "tomorrow" : "this day"} yet.`}</p>}
+            {Setup()}
+            {locked("dispatch") ? <Locked what="Daily crews" id="dispatch" /> : trucks.length > 0 && working.length > 0 && <p className="dim">{out.length ? `${out.length} ${out.length === 1 ? "truck" : "trucks"}, ${on.size} ${on.size === 1 ? "person" : "people"}, ${out.reduce((s, r) => s + r.stops, 0)} stops` : `Nobody is on a truck ${daysUntil(D) === 0 ? "today" : daysUntil(D) === 1 ? "tomorrow" : "this day"} yet.`}</p>}
             {!locked("dispatch") && <>
               {from && working.length > 0 && <button className="main" onClick={() => changeRuns((x) => copyCrews(x, from, D, names_, working), "Crews copied")}>Same crews as {daysUntil(from) >= -1 && daysUntil(from) <= 1 ? near(from).toLowerCase() : near(from)}</button>}
               <div className="grid board">{runs.map(({ t, rows, status, stops }) => (
@@ -280,6 +280,26 @@ export default function SimplePages(p) {
       </>
     );
   };
+  // ── Filling in Today for the first time ──
+  // Shown until Today has something on it. After that the leftover steps can be hidden, for the whole company.
+  const setup = setupSteps({ segment: p.segment, locked, vans, trucks, working, routes: p.routes, dispatches, settings, D, addTruck: () => addTruck() });
+  const mustSetup = needsSetup(setup), showSetup = mustSetup || (!p.setupHidden && setup.some((x) => !x.done));
+  const nextStep = setup.find((x) => !x.done && !x.wait);
+  const openStep = (x) => (typeof x.open === "function" ? x.open() : setOpen(x.open));
+  const Setup = () => showSetup && (
+    <section className="card" aria-label="Set up Today">
+      <div><h2>{mustSetup ? "Fill in Today" : "Almost set up"}</h2><p className="dim">{mustSetup ? "Today is empty until you add a few things. Do these in order." : "Today is ready to use. These steps are still open."}</p></div>
+      <ol className="sx-steps">{setup.map((x, i) => (
+        <li key={x.id} className={x.done ? "done" : x === nextStep ? "now" : ""}>
+          <span className="n" aria-hidden="true">{x.done ? "✓" : i + 1}</span>
+          <div><strong>{x.title}{x.done && <span className="sx-hidden"> (done)</span>}</strong>
+            {!x.done && <p className="dim">{x.wait || x.text}{!x.wait && x.optional && mustSetup && " You can do this later."}</p>}
+            {!x.done && !x.wait && <button className={x === nextStep ? "main" : ""} data-tour={x === nextStep ? "setup" : undefined} onClick={() => openStep(x)}>{x === nextStep ? "Start this step" : "Do this one"}</button>}</div>
+        </li>
+      ))}</ol>
+      {!mustSetup && <button onClick={p.hideSetup}>Hide these steps</button>}
+    </section>
+  );
   const Locked = ({ what, id }) => <div className="card"><strong>{what} are part of the Fleet plan</strong><button onClick={() => p.onLocked(id)}>See the plans</button></div>;
 
   // ── People ──
@@ -433,7 +453,7 @@ export default function SimplePages(p) {
           <li key={id}><button className="chev" onClick={() => (locked(id) ? p.onLocked(id) : go(id))}><span style={{ flex: 1 }}><strong>{name}</strong><span className="dim">{locked(id) ? "Not in your plan yet" : text}</span></span></button></li>
         ))}</ul></section>
       ))}</div>
-      <div className="wrap">{p.onSwitchType && <button onClick={p.onSwitchType}>Switch business type</button>}<button onClick={() => p.signOut()}>Sign out</button></div>
+      <div className="wrap"><button className="sx-phone" onClick={() => p.setTour(true)}>Show me around</button>{p.onSwitchType && <button onClick={p.onSwitchType}>Switch business type</button>}<button onClick={() => p.signOut()}>Sign out</button></div>
     </>
   );
 
@@ -648,7 +668,7 @@ export default function SimplePages(p) {
     return null;
   };
 
-  const special = !rt && !otr ? null : (otr ? loadPages : routePages)({ p, D, today, drivers, working, trucks, eq, names, near, fmt, go, locked, open, setOpen, close, say, change, changeRuns, doneText, newId, dayBar, Attention, Locked, addTruck, paidOnStops, Photo, shrink });
+  const special = !rt && !otr ? null : (otr ? loadPages : routePages)({ p, D, today, drivers, working, trucks, eq, names, near, fmt, go, locked, open, setOpen, close, say, change, changeRuns, doneText, newId, dayBar, Setup, mustSetup, Attention, Locked, addTruck, paidOnStops, Photo, shrink });
   const page = SIMPLE_PAGES[screen];
   const tab = screen === "calc" ? "loads" : otr && screen === "people" ? "more" : screen === "check" ? "money" : screen === "damages" || screen === "score" || screen === "late" || !page ? "more" : screen;
   const body = () => {
@@ -677,11 +697,12 @@ export default function SimplePages(p) {
       <div className="sx">
         <nav className="sx-nav" aria-label="Pages">
           <div className="sx-brand"><strong className="num r24">ContractorOS</strong><p className="dim">{settings.companyName}</p></div>
-          {(otr ? TABS_OTR : TABS).map(([id, text, icon]) => <button key={id} aria-current={tab === id ? "page" : undefined} onClick={() => { if (id === "dashboard") setPicked(null); go(id); }}><Icon name={icon} />{vans(text)}</button>)}
+          {(otr ? TABS_OTR : TABS).map(([id, text, icon]) => <button key={id} data-tour={id} aria-current={tab === id ? "page" : undefined} onClick={() => { if (id === "dashboard") setPicked(null); go(id); }}><Icon name={icon} />{vans(text)}</button>)}
         </nav>
-        {page && !locked(screen) && <button className="main sx-add" onClick={() => setOpen({ form: "add" })}><Icon name="add" />Add</button>}
+        {page && !locked(screen) && <button className="main sx-add" data-tour="add" onClick={() => setOpen({ form: "add" })}><Icon name="add" />Add</button>}
         {toast && <div className="sx-toast" role="status"><span>{toast.text}</span>{toast.undo && <button onClick={() => { toast.undo(); setToast(null); }}>Undo</button>}</div>}
         {open && Forms()}
+        {p.tour && <PhoneTour steps={tourSteps({ segment: p.segment, locked, vans, nextStep: showSetup && nextStep })} go={go} onClose={(start) => { p.setTour(false); if (start && nextStep) openStep(nextStep); }} onNoMenu={() => p.setTour(false, false)} />}
         {kept.length > 0 && <KeptPay rows={kept} near={near} onClose={() => setKept([])} onRemove={(ids) => change({ paySheet: (s) => s.filter((r) => !ids.includes(r.id)) }, "Removed from the pay sheet")} />}
       </div>
     </div>

@@ -25,7 +25,7 @@ const clock = (t) => { const [h, m] = t.split(":").map(Number); return `${h % 12
 const low = (s) => s.replace(/^(Today|Tomorrow|Yesterday)$/, (m) => m.toLowerCase());
 
 export default function routePages(x) {
-  const { p, D, today, drivers, working, trucks, eq, names, near, fmt, go, locked, open, setOpen, close, say, change, changeRuns, doneText, newId, dayBar, Attention, Locked, addTruck, paidOnStops } = x;
+  const { p, D, today, drivers, working, trucks, eq, names, near, fmt, go, locked, open, setOpen, close, say, change, changeRuns, doneText, newId, dayBar, Setup, mustSetup, Attention, Locked, paidOnStops } = x;
   const { routes, dispatches, scheduleData, calloutLog, settlementLog, scorecardData, revenue, settings, setSettings } = p;
   const az = p.segment === "amazon", us = p.segment === "usps", { who: WHO, paper, van, ...kind } = KIND[p.segment];
   const put = az ? giveRoute : setRoute;
@@ -66,13 +66,10 @@ export default function routePages(x) {
         {dayBar()}
         <div className="two">
           <section className="stack">
-            {locked("dispatch") ? <Locked what="Daily routes" id="dispatch" /> : (!az && !routes.length) || !working.length ? (
-              <div className="card"><strong>Set up your board</strong><p className="dim">{az ? "Add your drivers once. Then each morning you add that day’s routes." : "Add your routes and people once. Then each day you only change what is different."}</p>
-                <div className="acts">{!az && <button className={routes.length ? "" : "main"} onClick={() => setOpen({ form: "route" })}>Add a route</button>}<button className={az || routes.length ? "main" : ""} onClick={() => setOpen({ form: "person" })}>Add a person</button></div>
-                {!trucks.length && <button onClick={addTruck}>Add a {van}</button>}</div>
-            ) : <p className="dim">{shown.length ? `${s_(shown.length, "route")}, ${s_(sum("stops"), "stop")}, ${s_(sum("packages"), "package")}` : `No ${az ? "routes" : "drivers"} are set for ${low(near(D))} yet.`}</p>}
+            {Setup()}
+            {locked("dispatch") ? <Locked what="Daily routes" id="dispatch" /> : (az || routes.length > 0) && working.length > 0 && <p className="dim">{shown.length ? `${s_(shown.length, "route")}, ${s_(sum("stops"), "stop")}, ${s_(sum("packages"), "package")}` : `No ${az ? "routes" : "drivers"} are set for ${low(near(D))} yet.`}</p>}
             {!locked("dispatch") && <>
-              {az && !rows.length && working.length > 0 && <div className="wrap"><button className="main" onClick={() => setOpen({ form: "paste" })}>Add the route list</button>{before && <button onClick={() => changeRuns((l) => copyRoutes(l, before, D, drivers, days), "Routes and drivers copied. Add the stops when you have them.")}>Same routes as {low(near(before))}</button>}</div>}
+              {az && !mustSetup && !rows.length && working.length > 0 && <div className="wrap"><button className="main" onClick={() => setOpen({ form: "paste" })}>Add the route list</button>{before && <button onClick={() => changeRuns((l) => copyRoutes(l, before, D, drivers, days), "Routes and drivers copied. Add the stops when you have them.")}>Same routes as {low(near(before))}</button>}</div>}
               {shown.length > 0 && need.length > 0 && <p className="bad">{s_(need.length, "route")} {need.length === 1 ? "needs" : "need"} a driver. {free.length ? `Free: ${names(free.map((d) => d.name))}` : "Nobody is free."}</p>}
               {canFill && <button className="main" onClick={() => changeRuns(fill, "Usual drivers filled in")}>Fill in the usual drivers</button>}
               {waves.map((w) => <div className="stack" key={w ?? "all"}>{w != null && <h2>{w ? `${clock(w)} wave` : "No wave time"}</h2>}<div className="grid board">{board.filter((b) => w == null || b.r.wave === w).map(({ r, run, row = run }) => (
