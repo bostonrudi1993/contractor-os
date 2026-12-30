@@ -1,3 +1,4 @@
+import { isoDate, daysSince } from "../../dates.js";
 // Contracts screen
 export default function Contracts(p) {
   const {
@@ -117,7 +118,7 @@ export default function Contracts(p) {
               {bidsTab==="active"&&<>
                 {bidTracker.filter(b=>b.awardStatus==="Pending").length===0&&<div style={{color:"#999",fontSize:12}}>No pending bids.</div>}
                 {bidTracker.filter(b=>b.awardStatus==="Pending").map(b=>{
-                  const daysSince=b.bidSubmittedDate?Math.floor((Date.now()-new Date(b.bidSubmittedDate).getTime())/(1000*60*60*24)):0;
+                  const daysSince=b.bidSubmittedDate?daysSince(b.bidSubmittedDate):0;
                   return <div key={b.id} style={{...S.card,marginBottom:8}}>
                     <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start"}}>
                       <div>
@@ -128,7 +129,7 @@ export default function Contracts(p) {
                       <div style={{textAlign:"right"}}>
                         <div style={{fontSize:16,fontWeight:700,color:accent}}>${parseFloat(b.bidAmount||0).toFixed(0)}</div>
                         <div style={{display:"flex",gap:4,marginTop:4}}>
-                          {["Awarded","Not Awarded"].map(s=><button key={s} className="hov" onClick={()=>setBidTracker(p=>p.map(x=>x.id===b.id?{...x,awardStatus:s,awardDate:new Date().toISOString().slice(0,10)}:x))} style={{fontSize:9,padding:"2px 6px",borderRadius:3,border:`1px solid ${accent}44`,background:"transparent",color:accent,cursor:"pointer"}}>{s}</button>)}
+                          {["Awarded","Not Awarded"].map(s=><button key={s} className="hov" onClick={()=>setBidTracker(p=>p.map(x=>x.id===b.id?{...x,awardStatus:s,awardDate:isoDate()}:x))} style={{fontSize:9,padding:"2px 6px",borderRadius:3,border:`1px solid ${accent}44`,background:"transparent",color:accent,cursor:"pointer"}}>{s}</button>)}
                         </div>
                       </div>
                     </div>
@@ -202,7 +203,7 @@ export default function Contracts(p) {
                     </div>
                     <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:10,marginBottom:c.notes?12:0}}>
                       <div style={{background:"#0f0f0f",border:"1px solid #1e1e1e",borderRadius:5,padding:"9px 12px"}}><div style={{fontSize:9,color:"#999",textTransform:"uppercase",letterSpacing:"0.1em",marginBottom:3}}>Annual Value</div><div style={{fontSize:16,fontFamily:"'Barlow Condensed',sans-serif",fontWeight:700,color:"#22c55e"}}>{c.value?fmt$(parseFloat(c.value)):"—"}</div></div>
-                      <div style={{background:"#0f0f0f",border:`1px solid ${col}22`,borderRadius:5,padding:"9px 12px"}}><div style={{fontSize:9,color:"#999",textTransform:"uppercase",letterSpacing:"0.1em",marginBottom:3}}>Renewal Date</div><div style={{fontSize:14,fontFamily:"'Barlow Condensed',sans-serif",fontWeight:700,color:col}}>{c.renewalDate?new Date(c.renewalDate).toLocaleDateString():"Not set"}</div>{d!==null&&<div style={{fontSize:9,color:col,marginTop:2}}>{statusLabel(d)}</div>}</div>
+                      <div style={{background:"#0f0f0f",border:`1px solid ${col}22`,borderRadius:5,padding:"9px 12px"}}><div style={{fontSize:9,color:"#999",textTransform:"uppercase",letterSpacing:"0.1em",marginBottom:3}}>Renewal Date</div><div style={{fontSize:14,fontFamily:"'Barlow Condensed',sans-serif",fontWeight:700,color:col}}>{c.renewalDate?fmtDate(c.renewalDate):"Not set"}</div>{d!==null&&<div style={{fontSize:9,color:col,marginTop:2}}>{statusLabel(d)}</div>}</div>
                       <div style={{background:"#0f0f0f",border:"1px solid #1e1e1e",borderRadius:5,padding:"9px 12px"}}><div style={{fontSize:9,color:"#999",textTransform:"uppercase",letterSpacing:"0.1em",marginBottom:3}}>Monthly Value</div><div style={{fontSize:16,fontFamily:"'Barlow Condensed',sans-serif",fontWeight:700,color:"#8888cc"}}>{c.value?fmt$(parseFloat(c.value)/12):"—"}</div></div>
                     </div>
                     {c.notes&&<div style={{background:"#0f0f0f",border:"1px solid #1e1e1e",borderRadius:5,padding:"10px 14px",fontSize:11,color:"#888",lineHeight:1.7}}>{c.notes}</div>}

@@ -1,3 +1,4 @@
+import { isoDate, daysSince } from "../../dates.js";
 // Drivers screen
 export default function Drivers(p) {
   const {
@@ -293,8 +294,8 @@ export default function Drivers(p) {
             )}
             {(subScreen==="onboarding"||subScreen==="hos")&&(()=>{
               const ONBOARDING_STEPS=[{id:"application",label:"Employment Application",req:true},{id:"background",label:"Background Check Ordered",req:true},{id:"background_clear",label:"Background Check — Cleared",req:true},{id:"pre_drug_test",label:"Pre-Employment Drug Test",req:true},{id:"drug_clear",label:"Drug Test — Negative Result",req:true},{id:"clearinghouse_query",label:"FMCSA Drug Clearinghouse Query",req:true},{id:"cdl_copy",label:"CDL Copy on File",req:true},{id:"medical_card",label:"Medical Card Copy on File",req:true},{id:"mvr",label:"MVR (Motor Vehicle Record) Pulled",req:true},{id:"driving_history_3yr",label:"3-Year Driving/Employment History Verified",req:true},{id:"orientation",label:"Orientation / Safety Training Completed",req:true},{id:"orientation_signed",label:"Orientation Sign-off Form Signed",req:true},{id:"i9",label:"I-9 Employment Eligibility",req:true},{id:"direct_deposit",label:"Direct Deposit / Pay Setup",req:false},{id:"uniform",label:"Uniform / Equipment Issued",req:false},{id:"eld_training",label:"ELD / HOS Training",req:false},{id:"handbook",label:"Company Handbook Acknowledged",req:false}];
-              const toggleStep=(driverId,stepId)=>setDrivers(prev=>prev.map(d=>{if(String(d.id)!==String(driverId))return d;const checklist=d.onboarding||{};return{...d,onboarding:{...checklist,[stepId]:checklist[stepId]?null:new Date().toISOString().slice(0,10)}};}));
-              const weeklyHOS=(driverId)=>{const now=new Date();const weekAgo=new Date(now-7*86400000);return hosLog.filter(h=>String(h.driverId)===String(driverId)&&new Date(h.date)>=weekAgo).reduce((s,h)=>({driving:s.driving+parseFloat(h.hoursDriving||0),onDuty:s.onDuty+parseFloat(h.hoursOnDuty||0)}),{driving:0,onDuty:0});};
+              const toggleStep=(driverId,stepId)=>setDrivers(prev=>prev.map(d=>{if(String(d.id)!==String(driverId))return d;const checklist=d.onboarding||{};return{...d,onboarding:{...checklist,[stepId]:checklist[stepId]?null:isoDate()}};}));
+              const weeklyHOS=(driverId)=>{return hosLog.filter(h=>String(h.driverId)===String(driverId)&&daysSince(h.date)<7).reduce((s,h)=>({driving:s.driving+parseFloat(h.hoursDriving||0),onDuty:s.onDuty+parseFloat(h.hoursOnDuty||0)}),{driving:0,onDuty:0});};
               const selDriver=drivers.find(d=>String(d.id)===String(selectedOnboardDriver));
               return(
               <div style={{maxWidth:800,margin:"0 auto",padding:24,animation:"fadeUp 0.3s ease"}}>
@@ -426,7 +427,7 @@ export default function Drivers(p) {
                 <div style={{fontSize:12,fontWeight:700,color:accent,marginBottom:8}}>Open ({coachingLog.filter(c=>!c.followUpComplete).length})</div>
                 {coachingLog.filter(c=>!c.followUpComplete).length===0&&<div style={{color:"#999",fontSize:12,marginBottom:16}}>No open coaching entries.</div>}
                 {coachingLog.filter(c=>!c.followUpComplete).map(c=>{
-                  const overdue=c.followUpDate&&new Date(c.followUpDate)<new Date();
+                  const overdue=c.followUpDate&&daysUntil(c.followUpDate)<0;
                   return <div key={c.id} style={{...S.card,marginBottom:8,border:overdue?"1px solid #ef444455":""}}>
                     <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start"}}>
                       <div>
@@ -477,7 +478,7 @@ export default function Drivers(p) {
                 {(compliance.trucks||[]).filter(t=>{
                   const name=t.name||t.truckName;
                   const recent=appearanceLog.filter(a=>a.vehicle===name).sort((a,b)=>new Date(b.date)-new Date(a.date))[0];
-                  return !recent||((Date.now()-new Date(recent.date).getTime())>7*24*3600*1000);
+                  return !recent||daysSince(recent.date)>=7;
                 }).map((t,i)=><div key={i} style={{...S.card,marginBottom:8,background:"#1a1005",border:"1px solid #f59e0b44",color:"#f59e0b",fontSize:11}}>⚠ {t.name||t.truckName} — no appearance check in 7+ days</div>)}
                 <div style={{fontFamily:"'Barlow Condensed',sans-serif",fontSize:16,fontWeight:700,color:"#e8e4d8",marginBottom:8,marginTop:8}}>Inspection History</div>
                 {appearanceLog.length===0&&<div style={{color:"#999",fontSize:12}}>No inspections logged yet.</div>}

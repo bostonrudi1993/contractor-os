@@ -1,3 +1,4 @@
+import { isoDate } from "../../dates.js";
 // DriverSchedule screen
 export default function DriverSchedule(p) {
   const {
@@ -80,8 +81,6 @@ export default function DriverSchedule(p) {
     urgentItems, SubNav, Stat, ExpiryBadge, Loader, fmt$, fmtDate, daysUntil,
     statusColor, statusLabel, gradeColor, MODAL_CONFIGS,
   } = p;
-  // The date where the user is. toISOString() is London time, which is already tomorrow in a US evening.
-  const localDate = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
   const setDay = (week,day,change) => setScheduleData(prev=>({...prev,[week]:{...prev[week],[day]:change(prev[week]?.[day]||[])}}));
   return (
         <div style={{flex:1,overflowY:"auto",padding:24}}>
@@ -94,7 +93,7 @@ export default function DriverSchedule(p) {
             </div>
             {scheduleTab==="weekly"&&(()=>{
               const baseDate=new Date();baseDate.setDate(baseDate.getDate()-baseDate.getDay()+(scheduleWeekOffset*7));
-              const days=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map((name,i)=>{const d=new Date(baseDate);d.setDate(d.getDate()+i);return {name,date:localDate(d)};});
+              const days=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map((name,i)=>{const d=new Date(baseDate);d.setDate(d.getDate()+i);return {name,date:isoDate(d)};});
               const weekKey=days[0].date;
               const weekAssignments=scheduleData[weekKey]||{};
               return <div>

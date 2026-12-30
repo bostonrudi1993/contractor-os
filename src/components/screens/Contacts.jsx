@@ -1,3 +1,4 @@
+import { isoDate } from "../../dates.js";
 // Contacts screen
 export default function Contacts(p) {
   const {
@@ -103,7 +104,7 @@ export default function Contacts(p) {
                   {(contactForm.type==="Broker"||contactForm.type==="Client")&&<><div><label style={S.label}>Pay Speed (days)</label><input type="number" value={contactForm.paySpeed} onChange={e=>setContactForm(p=>({...p,paySpeed:e.target.value}))} placeholder="30" style={S.input}/></div><div><label style={S.label}>Rating (1–5)</label><input type="number" min={1} max={5} value={contactForm.rating} onChange={e=>setContactForm(p=>({...p,rating:e.target.value}))} placeholder="5" style={S.input}/></div></>}
                   <div style={{gridColumn:"1/-1"}}><label style={S.label}>Notes</label><textarea value={contactForm.notes} onChange={e=>setContactForm(p=>({...p,notes:e.target.value}))} placeholder="Payment terms, dock hours, store code..." style={{...S.input,height:70,resize:"vertical"}}/></div>
                 </div>
-                <button className="hov" onClick={()=>{if(!contactForm.name){showValidation("Contact name is required");return;}setContacts(p=>[{...contactForm,id:Date.now(),createdDate:new Date().toISOString().slice(0,10)},...p]);setContactForm({name:"",company:"",type:"Client",phone:"",email:"",address:"",notes:"",paySpeed:"",rating:""});setContactShowAdd(false);}} style={{...S.btn,marginTop:14}}>Save Contact</button>
+                <button className="hov" onClick={()=>{if(!contactForm.name){showValidation("Contact name is required");return;}setContacts(p=>[{...contactForm,id:Date.now(),createdDate:isoDate()},...p]);setContactForm({name:"",company:"",type:"Client",phone:"",email:"",address:"",notes:"",paySpeed:"",rating:""});setContactShowAdd(false);}} style={{...S.btn,marginTop:14}}>Save Contact</button>
               </div>
             )}
             <div style={{display:"flex",gap:10,marginBottom:14,flexWrap:"wrap"}}>

@@ -1,3 +1,4 @@
+import { isoDate, parseDay } from "../../dates.js";
 // FmcsaLookup screen
 export default function FmcsaLookup(p) {
   const {
@@ -88,13 +89,13 @@ export default function FmcsaLookup(p) {
 
   const mcs150Raw = fmcsaResult?.mcs150Date || null;
   const mcs150DueDate = mcs150Raw ? (() => {
-    const d = new Date(mcs150Raw);
+    const d = parseDay(mcs150Raw);
     if(isNaN(d.getTime())) return null;
     d.setFullYear(d.getFullYear() + 2);
     return d;
   })() : null;
   const mcs150DueLabel = mcs150DueDate ? mcs150DueDate.toLocaleDateString("en-US",{month:"short",year:"numeric"}) : null;
-  const mcs150DueISO  = mcs150DueDate ? mcs150DueDate.toISOString().split("T")[0] : null;
+  const mcs150DueISO  = mcs150DueDate ? isoDate(mcs150DueDate) : null;
 
   const ucrYear   = nowMonth >= 9 ? nowYear + 1 : nowYear;
   const ucrDue    = `Dec 31, ${ucrYear}`;
@@ -107,9 +108,9 @@ export default function FmcsaLookup(p) {
   else                   { iftaDue = `Jan 31, ${nowYear+1}`;  iftaDueISO = `${nowYear+1}-01-31`; }
 
   // Badge helper — takes ISO date string
-  const badge = (isoDate) => {
-    if(!isoDate) return {label:"Check Manually", color:"#555", bg:"#111", border:"#222"};
-    const days = Math.ceil((new Date(isoDate) - now) / 86400000);
+  const badge = (dueDay) => {
+    if(!dueDay) return {label:"Check Manually", color:"#555", bg:"#111", border:"#222"};
+    const days = daysUntil(dueDay);
     if(days < 0)   return {label:"Overdue",    color:"#ef4444", bg:"#1a0808", border:"#3a1010"};
     if(days <= 30) return {label:"Urgent",     color:"#ef4444", bg:"#1a0808", border:"#3a1010"};
     if(days <= 90) return {label:"Due Soon",   color:"#f59e0b", bg:"#140f00", border:"#3a2a00"};

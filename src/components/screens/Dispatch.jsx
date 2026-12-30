@@ -1,3 +1,4 @@
+import { isoDate } from "../../dates.js";
 // Dispatch screen
 export default function Dispatch(p) {
   const {
@@ -104,7 +105,7 @@ export default function Dispatch(p) {
                   <div><label style={S.label}>Pickup Time</label><input type="time" value={dispatchForm.pickupTime} onChange={e=>setDispatchForm(p=>({...p,pickupTime:e.target.value}))} style={S.input}/></div>
                   <div style={{gridColumn:"1/-1"}}><label style={S.label}>Notes / Special Instructions</label><input value={dispatchForm.notes} onChange={e=>setDispatchForm(p=>({...p,notes:e.target.value}))} placeholder="Load #, delivery contact, access code..." style={S.input}/></div>
                 </div>
-                <button className="hov" onClick={()=>{const driver=drivers.find(d=>String(d.id)===String(dispatchForm.driverId));setDispatches(p=>[{...dispatchForm,id:Date.now(),driverName:driver?.name||"Unassigned",createdDate:new Date().toISOString().slice(0,10)},...p]);setDispatchForm({driverId:"",vehicleName:"",routeName:"",origin:"",destination:"",date:"",pickupTime:"",notes:"",status:"assigned"});setDispatchShowAdd(false);}} style={{...S.btn,marginTop:14}}>Assign Run</button>
+                <button className="hov" onClick={()=>{const driver=drivers.find(d=>String(d.id)===String(dispatchForm.driverId));setDispatches(p=>[{...dispatchForm,id:Date.now(),driverName:driver?.name||"Unassigned",createdDate:isoDate()},...p]);setDispatchForm({driverId:"",vehicleName:"",routeName:"",origin:"",destination:"",date:"",pickupTime:"",notes:"",status:"assigned"});setDispatchShowAdd(false);}} style={{...S.btn,marginTop:14}}>Assign Run</button>
               </div>
             )}
             <div style={{display:"flex",gap:8,marginBottom:16}}>

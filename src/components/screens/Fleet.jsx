@@ -1,3 +1,4 @@
+import { isoDate } from "../../dates.js";
 import { isLinkedExpense } from "../../money.js";
 // Fleet screen
 export default function Fleet(p) {
@@ -316,7 +317,7 @@ export default function Fleet(p) {
                   <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(160px,1fr))",gap:8}}>
                     {(compliance.trucks||[]).map((t,i)=>{
                       const name=t.name||t.truckName||"Truck "+(i+1);
-                      const today=new Date().toISOString().slice(0,10);
+                      const today=isoDate();
                       const done=vanInspectionLog.some(v=>v.vehicle===name&&v.date===today);
                       return <div key={i} style={{...S.card,border:`1px solid ${done?"#22c55e44":"#ef444444"}`,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
                         <div><div style={{fontSize:12,color:"#e8e4d8"}}>{name}</div><div style={{fontSize:10,color:done?"#22c55e":"#ef4444"}}>{done?"✓ Inspected":"✗ Not Inspected"}</div></div>

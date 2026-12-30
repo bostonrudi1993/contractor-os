@@ -128,6 +128,7 @@ Prompts defined in App.jsx:
 
 - `AuthGate` is the exported root component — handles loading, sign-in, sign-up, org setup, then renders `ContractorOS`
 - Screen components live in `src/components/screens/` as separate files
+- Use `src/dates.js` for days (`isoDate()` for today, `daysUntil`, `daysSince`). `toISOString()` gives the London date, which is tomorrow in a US evening
 - All styles are inline (`style={{...}}`); there are no CSS files
 - `callAI(system, content, json)` throws on error — all callers use try/catch
 - Vercel cron triggers `api/sendreminder.js` for scheduled compliance email alerts

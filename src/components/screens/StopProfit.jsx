@@ -1,3 +1,4 @@
+import { isoDate, daysSince } from "../../dates.js";
 import { useState } from "react";
 
 export default function StopProfit(p) {
@@ -18,7 +19,7 @@ export default function StopProfit(p) {
   const [gasExpanded, setGasExpanded] = useState(false);
   const [manualDays, setManualDays] = useState("");
 
-  const today = new Date().toISOString().slice(0,10);
+  const today = isoDate();
   const entryDate = stopProfitForm.date || today;
   const stops = parseFloat(stopProfitForm.stops||0);
   const stopRate = parseFloat(stopProfitForm.stopRate||0);
@@ -139,7 +140,7 @@ export default function StopProfit(p) {
   // Weekly trend
   const weekEntries = stopProfitLog.filter(e=>{
     if(!e.date) return false;
-    return (new Date()-new Date(e.date))/86400000<7;
+    return daysSince(e.date)<7;
   });
   const last14 = [...stopProfitLog].filter(e=>e.date).sort((a,b)=>new Date(a.date)-new Date(b.date)).slice(-14);
   const maxNetAbs = Math.max(...last14.map(e=>Math.abs(parseFloat(e.netPerStop||0))),1);

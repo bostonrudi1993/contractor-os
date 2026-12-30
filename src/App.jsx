@@ -1,3 +1,4 @@
+import { isoDate, daysUntil } from "./dates.js";
 import { useState, useEffect, useRef } from "react";
 import React from "react";
 import { makeDb, makeSync } from "./supabase.js";
@@ -125,7 +126,6 @@ const ROUTE_AI_PROMPT = `You are a route profitability analyst for contract deli
 
 // ─── HELPERS ──────────────────────────────────────────────────────────────────
 const fmt$ = n => `$${(n||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}`;
-const daysUntil = d => { if(!d) return null; return Math.ceil((new Date(d)-new Date())/86400000); };
 const statusColor = d => { if(d===null) return "#444"; if(d<0) return "#ef4444"; if(d<=30) return "#ef4444"; if(d<=60) return "#f59e0b"; if(d<=90) return "#facc15"; return "#22c55e"; };
 const statusLabel = d => { if(d===null) return "Not set"; if(d<0) return `OVERDUE ${Math.abs(d)}d`; if(d===0) return "TODAY"; if(d<=30) return `${d}d URGENT`; if(d<=90) return `${d}d Soon`; return `${d}d`; };
 const gradeColor = g => ({A:"#22c55e",B:"#84cc16",C:"#f59e0b",D:"#ef4444"}[g]||"#555");
@@ -591,7 +591,7 @@ function ContractorOS() {
   });
   const [upgradeLoading, setUpgradeLoading] = useState(false);
   const [upgradeError, setUpgradeError] = useState("");
-  const [scorecardWeek, setScorecardWeek] = useState(() => new Date().toISOString().slice(0,10));
+  const [scorecardWeek, setScorecardWeek] = useState(() => isoDate());
   const [scorecardData, setScorecardData] = useState([]);
   const [bugForm, setBugForm] = useState({subject:"",description:"",email:""});
   const [incidentFollowUpId, setIncidentFollowUpId] = useState(null);
@@ -697,7 +697,7 @@ function ContractorOS() {
   useEffect(()=>{
     if(!dbLoaded || !isStaff) return;
     const key="cos_health_last_saved";
-    const todayStr=new Date().toISOString().slice(0,10);
+    const todayStr=isoDate();
     if(localStorage.getItem(key)===todayStr) return;
     localStorage.setItem(key,todayStr);
     setHealthScoreHistory(prev=>[
@@ -1059,7 +1059,7 @@ function ContractorOS() {
 
   const confirmExcelImport = () => {
     if(!excelResult||excelResult.error) return;
-    const today = new Date().toISOString().slice(0,10);
+    const today = isoDate();
     if(excelResult.revenue) setRevenue(p=>[...excelResult.revenue.map(r=>({...r,id:Date.now()+Math.random(),date:r.date||today})),...p]);
     if(excelResult.expenses) setExpenses(p=>[...excelResult.expenses.map(e=>({...e,id:Date.now()+Math.random(),date:e.date||today})),...p]);
     setExcelResult(null);
@@ -1311,8 +1311,8 @@ function ContractorOS() {
 
   // ── Business Health Score Calculations ──
   const _hsToday = new Date();
-  const _hsThisMonth = _hsToday.toISOString().slice(0,7);
-  const _hsLastMonth = new Date(_hsToday.getFullYear(),_hsToday.getMonth()-1,1).toISOString().slice(0,7);
+  const _hsThisMonth = isoDate(_hsToday).slice(0,7);
+  const _hsLastMonth = isoDate(new Date(_hsToday.getFullYear(),_hsToday.getMonth()-1,1)).slice(0,7);
 
   const overdueItems = urgentItems.filter(i=>i.days<0);
   const soonItems = urgentItems.filter(i=>i.days>=0&&i.days<=30);
@@ -1337,7 +1337,7 @@ function ContractorOS() {
   const drvAction = "drivers";
   const drvActionLabel = "View Drivers →";
 
-  const _thirtyDaysAgo = new Date(_hsToday-30*24*60*60*1000).toISOString().slice(0,10);
+  const _thirtyDaysAgo = isoDate(new Date(_hsToday-30*24*60*60*1000));
   const trucksNeedingMaint = (compliance.trucks||[]).filter(truck=>{
     const lastMaint = maintenance.filter(m=>m.truckName===truck.name).sort((a,b)=>new Date(b.date)-new Date(a.date))[0];
     return !lastMaint||lastMaint.date<_thirtyDaysAgo;
@@ -1360,7 +1360,7 @@ function ContractorOS() {
   })();
   const monthlyNetIncome = (()=>{
     const last3=[0,1,2].map(i=>{
-      const d=new Date(_hsToday.getFullYear(),_hsToday.getMonth()-i,1).toISOString().slice(0,7);
+      const d=isoDate(new Date(_hsToday.getFullYear(),_hsToday.getMonth()-i,1)).slice(0,7);
       const rev=revenue.filter(r=>r.date?.startsWith(d)).reduce((s,r)=>s+parseFloat(r.amount||0),0);
       const exp=expenses.filter(e=>e.date?.startsWith(d)).reduce((s,e)=>s+parseFloat(e.amount||0),0);
       return rev-exp;
@@ -1369,7 +1369,7 @@ function ContractorOS() {
   })();
   const monthlyFixed=(parseFloat(settings.weeklyTruckPayment||0)*52/12)+parseFloat(settings.monthlyInsurance||0)+parseFloat(settings.existingLoanMonthlyPayment||0);
   const dscr=debtCoverage({monthlyNet:monthlyNetIncome, monthlyFixed, expenses, monthKeys:lastMonthKeys(3)});
-  const hasActiveContract=contracts.some(c=>c.status!=="expired"&&(!c.renewalDate||new Date(c.renewalDate)>_hsToday));
+  const hasActiveContract=contracts.some(c=>c.status!=="expired"&&(!c.renewalDate||daysUntil(c.renewalDate)>=0));
   const lenderScore=(monthsOfData>=12?25:monthsOfData>=6?15:monthsOfData>=3?8:0)+(dscr>=1.25?25:dscr>=1.0?15:0)+(hasActiveContract?25:0)+((compliance.trucks||[]).length>0?25:0);
 
   // ── Cloud data could not be read: stop here so nothing blank is ever saved over it ──

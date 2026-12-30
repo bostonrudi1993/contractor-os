@@ -1,3 +1,4 @@
+import { isoDate } from "../../dates.js";
 // Analyze screen
 export default function Analyze(p) {
   const {
@@ -156,11 +157,11 @@ export default function Analyze(p) {
                   )}
                   <div style={{display:"flex",gap:12}}>
                     <button className="hov" onClick={()=>{
-                      setLoadHistory(prev=>[{id:Date.now(),date:new Date().toISOString().slice(0,10),origin:loadForm.origin,destination:loadForm.destination,miles:loadForm.miles,offeredRate:loadForm.offeredRate,grossRPM:parseFloat(loadForm.miles)>0?(parseFloat(loadForm.offeredRate)/parseFloat(loadForm.miles)).toFixed(3):0,grade:aiResult?.grade||"—",verdict:"TAKE",brokerName:loadForm.brokerName,actualOutcome:null},...prev].slice(0,200));
+                      setLoadHistory(prev=>[{id:Date.now(),date:isoDate(),origin:loadForm.origin,destination:loadForm.destination,miles:loadForm.miles,offeredRate:loadForm.offeredRate,grossRPM:parseFloat(loadForm.miles)>0?(parseFloat(loadForm.offeredRate)/parseFloat(loadForm.miles)).toFixed(3):0,grade:aiResult?.grade||"—",verdict:"TAKE",brokerName:loadForm.brokerName,actualOutcome:null},...prev].slice(0,200));
                       setAnalyzeStep("paste");setPasteText("");setAiResult(null);setLoadForm({origin:"",destination:"",miles:"",offeredRate:"",deadheadMiles:"",commodity:"",pickupDate:"",brokerName:""});
                     }} style={{...S.btn,background:"#22c55e"}}>✓ Take It</button>
                     <button className="hov" onClick={()=>{
-                      setLoadHistory(prev=>[{id:Date.now(),date:new Date().toISOString().slice(0,10),origin:loadForm.origin,destination:loadForm.destination,miles:loadForm.miles,offeredRate:loadForm.offeredRate,grossRPM:parseFloat(loadForm.miles)>0?(parseFloat(loadForm.offeredRate)/parseFloat(loadForm.miles)).toFixed(3):0,grade:aiResult?.grade||"—",verdict:"PASS",brokerName:loadForm.brokerName,actualOutcome:null},...prev].slice(0,200));
+                      setLoadHistory(prev=>[{id:Date.now(),date:isoDate(),origin:loadForm.origin,destination:loadForm.destination,miles:loadForm.miles,offeredRate:loadForm.offeredRate,grossRPM:parseFloat(loadForm.miles)>0?(parseFloat(loadForm.offeredRate)/parseFloat(loadForm.miles)).toFixed(3):0,grade:aiResult?.grade||"—",verdict:"PASS",brokerName:loadForm.brokerName,actualOutcome:null},...prev].slice(0,200));
                       setAnalyzeStep("paste");setPasteText("");setAiResult(null);setLoadForm({origin:"",destination:"",miles:"",offeredRate:"",deadheadMiles:"",commodity:"",pickupDate:"",brokerName:""});
                     }} style={{...S.btn,background:"#ef4444"}}>✗ Pass</button>
                     <button className="hov" onClick={()=>{setAnalyzeStep("paste");setPasteText("");setAiResult(null);setLoadForm({origin:"",destination:"",miles:"",offeredRate:"",deadheadMiles:"",commodity:"",pickupDate:"",brokerName:""});}} style={S.btn}>→ Analyze Another</button>

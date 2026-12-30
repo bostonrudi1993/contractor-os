@@ -1,3 +1,4 @@
+import { isoDate, daysSince } from "../../dates.js";
 // Invoices screen
 export default function Invoices(p) {
   const {
@@ -83,11 +84,11 @@ export default function Invoices(p) {
   return (()=>{
         const open=invoices.filter(i=>i.status==="open"||i.status==="partial");
         const paid=invoices.filter(i=>i.status==="paid");
-        const overdue=open.filter(i=>i.dueDate&&new Date(i.dueDate)<new Date());
+        const overdue=open.filter(i=>i.dueDate&&daysUntil(i.dueDate)<0);
         const totalOpen=open.reduce((s,i)=>s+parseFloat(i.amount||0),0);
         const nextNum=()=>{const nums=invoices.map(i=>parseInt(i.invoiceNum?.replace(/\D/g,"")||0)).filter(Boolean);const max=nums.length>0?Math.max(...nums):1000;return`INV-${max+1}`;};
         const STATUS_COLORS={open:"#f59e0b",partial:"#60a5fa",paid:"#22c55e",void:"#555"};
-        const agingLabel=(dueDate)=>{if(!dueDate)return{label:"No due date",color:"#999"};const days=Math.ceil((new Date()-new Date(dueDate))/86400000);if(days<0)return{label:`Due in ${Math.abs(days)}d`,color:"#22c55e"};if(days<=30)return{label:`${days}d overdue`,color:"#f59e0b"};if(days<=60)return{label:`${days}d overdue`,color:"#f87171"};return{label:`${days}d overdue`,color:"#ef4444"};};
+        const agingLabel=(dueDate)=>{if(!dueDate)return{label:"No due date",color:"#999"};const days=daysSince(dueDate);if(days===0)return{label:"Due today",color:"#f59e0b"};if(days<0)return{label:`Due in ${Math.abs(days)}d`,color:"#22c55e"};if(days<=30)return{label:`${days}d overdue`,color:"#f59e0b"};if(days<=60)return{label:`${days}d overdue`,color:"#f87171"};return{label:`${days}d overdue`,color:"#ef4444"};};
         const shown=invoiceSub==="open"?open:invoiceSub==="overdue"?overdue:invoiceSub==="paid"?paid:invoices;
         return(
         <div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden"}}>
@@ -114,7 +115,7 @@ export default function Invoices(p) {
                     <div><label style={S.label}>Description / Load #</label><input value={invoiceForm.description} onChange={e=>setInvoiceForm(p=>({...p,description:e.target.value}))} placeholder="Load ref, route, BOL #..." style={S.input}/></div>
                     <div><label style={S.label}>Notes</label><input value={invoiceForm.notes} onChange={e=>setInvoiceForm(p=>({...p,notes:e.target.value}))} placeholder="Payment terms, PO #..." style={S.input}/></div>
                   </div>
-                  <button className="hov" onClick={()=>{if(!invoiceForm.clientName){showValidation("Client name is required");return;}if(!invoiceForm.amount){showValidation("Amount is required");return;}setInvoices(p=>[{...invoiceForm,id:Date.now(),invoiceNum:invoiceForm.invoiceNum||nextNum(),createdDate:new Date().toISOString().slice(0,10)},...p]);setInvoiceForm({invoiceNum:"",clientName:"",amount:"",issueDate:"",dueDate:"",description:"",status:"open",notes:""});setInvoiceShowAdd(false);}} style={{...S.btn,marginTop:14}}>Save Invoice</button>
+                  <button className="hov" onClick={()=>{if(!invoiceForm.clientName){showValidation("Client name is required");return;}if(!invoiceForm.amount){showValidation("Amount is required");return;}setInvoices(p=>[{...invoiceForm,id:Date.now(),invoiceNum:invoiceForm.invoiceNum||nextNum(),createdDate:isoDate()},...p]);setInvoiceForm({invoiceNum:"",clientName:"",amount:"",issueDate:"",dueDate:"",description:"",status:"open",notes:""});setInvoiceShowAdd(false);}} style={{...S.btn,marginTop:14}}>Save Invoice</button>
                 </div>
               )}
               {shown.length===0&&!invoiceShowAdd&&<div style={{...S.card,textAlign:"center",color:invoiceSub==="open"?"#22c55e":"#555",fontSize:12,padding:40}}>{invoiceSub==="open"?"✓ No open invoices — all caught up!":"No invoices in this category."}</div>}
@@ -155,7 +156,7 @@ export default function Invoices(p) {
                     </div>
                     {inv.status!=="paid"&&inv.status!=="void"&&(
                       <div style={{display:"flex",gap:8}}>
-                        <button onClick={()=>setInvoices(p=>p.map(i=>i.id===inv.id?{...i,status:"paid",paidDate:new Date().toISOString().slice(0,10)}:i))} style={{...S.btn,background:"#22c55e",fontSize:10,padding:"5px 14px"}}>Mark Paid</button>
+                        <button onClick={()=>setInvoices(p=>p.map(i=>i.id===inv.id?{...i,status:"paid",paidDate:isoDate()}:i))} style={{...S.btn,background:"#22c55e",fontSize:10,padding:"5px 14px"}}>Mark Paid</button>
                         <button onClick={()=>setInvoices(p=>p.map(i=>i.id===inv.id?{...i,status:"partial"}:i))} style={{background:"transparent",border:"1px solid #60a5fa44",color:"#60a5fa",cursor:"pointer",fontSize:10,padding:"5px 10px",borderRadius:4,fontFamily:"'DM Mono',monospace"}}>Partial</button>
                         <button onClick={()=>{setInvoiceEditId(inv.id);setInvoiceEditForm({clientName:inv.clientName,amount:inv.amount,issueDate:inv.issueDate||"",dueDate:inv.dueDate||"",description:inv.description||"",notes:inv.notes||""});}} style={{background:"transparent",border:`1px solid ${accent}44`,color:accent,cursor:"pointer",fontSize:10,padding:"5px 10px",borderRadius:4,fontFamily:"'DM Mono',monospace"}}>Edit</button>
                         <button onClick={()=>setInvoices(p=>p.filter(x=>x.id!==inv.id))} style={{background:"transparent",border:"none",color:"#888",cursor:"pointer",fontSize:12,marginLeft:"auto"}}>✕</button>

@@ -1,3 +1,4 @@
+import { isoDate } from "../../dates.js";
 import { useState } from "react";
 // Documents screen
 export default function Documents(p) {
@@ -149,7 +150,7 @@ export default function Documents(p) {
                   <div style={{gridColumn:"1/-1"}}><label style={S.label}>Notes</label><input value={docForm.notes} onChange={e=>setDocForm(p=>({...p,notes:e.target.value}))} placeholder="Confirmation #, broker contact, expiry..." style={S.input}/></div>
                 </div>
                 {docFileData&&<div style={{marginTop:8,fontSize:10,color:"#22c55e"}}>✓ {docFileData.name} ({(docFileData.size/1024).toFixed(0)}KB) — will be stored in the cloud</div>}
-                <button className="hov" disabled={uploading} onClick={async()=>{if(!docForm.name){showValidation("Document name is required");return;}const id=Date.now();if(docFileData?.dataUrl){setUploading(true);const ok=await p.saveFile(id,docFileData.dataUrl);setUploading(false);if(!ok)return;}const doc={...docForm,id,createdDate:new Date().toISOString().slice(0,10),hasFile:!!docFileData?.dataUrl,fileSize:docFileData?.size||null};setDocuments(p=>[doc,...p]);setDocForm({name:"",type:"Rate Confirmation",date:"",linkedTo:"",notes:"",fileName:""});setDocFileData(null);setDocShowAdd(false);}} style={{...S.btn,marginTop:14}}>{uploading?"Uploading...":"Save Document"}</button>
+                <button className="hov" disabled={uploading} onClick={async()=>{if(!docForm.name){showValidation("Document name is required");return;}const id=Date.now();if(docFileData?.dataUrl){setUploading(true);const ok=await p.saveFile(id,docFileData.dataUrl);setUploading(false);if(!ok)return;}const doc={...docForm,id,createdDate:isoDate(),hasFile:!!docFileData?.dataUrl,fileSize:docFileData?.size||null};setDocuments(p=>[doc,...p]);setDocForm({name:"",type:"Rate Confirmation",date:"",linkedTo:"",notes:"",fileName:""});setDocFileData(null);setDocShowAdd(false);}} style={{...S.btn,marginTop:14}}>{uploading?"Uploading...":"Save Document"}</button>
               </div>
             )}
             <div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:16}}>

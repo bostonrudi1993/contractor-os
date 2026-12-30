@@ -1,3 +1,4 @@
+import { isoDate, parseDay, daysSince, daysUntil } from "../../dates.js";
 import { useState } from "react";
 import { debtCoverage, lastMonthKeys } from "../../money.js";
 
@@ -8,7 +9,7 @@ const today = new Date();
 function calcMonthlyAvg(arr, months, field="amount") {
   const monthKeys = Array.from({length:months},(_,i)=>{
     const d=new Date(today.getFullYear(),today.getMonth()-i,1);
-    return d.toISOString().slice(0,7);
+    return isoDate(d).slice(0,7);
   });
   const totals = monthKeys.map(k=>arr.filter(r=>r.date?.startsWith(k)).reduce((s,r)=>s+parseFloat(r[field]||0),0));
   return totals.reduce((a,b)=>a+b,0)/months;
@@ -88,14 +89,14 @@ export default function LenderReport(p) {
     const profileIncomplete = !settings.businessLegalName||!settings.ownerName||!settings.ein;
     const timeBusiness = () => {
       if(!settings.businessStartDate) return "Not provided";
-      const start = new Date(settings.businessStartDate);
+      const start = parseDay(settings.businessStartDate);
       const diffMs = today-start;
       const years = Math.floor(diffMs/(365.25*24*60*60*1000));
       const months = Math.floor((diffMs%(365.25*24*60*60*1000))/(30.44*24*60*60*1000));
       return `${years} year${years!==1?"s":""}, ${months} month${months!==1?"s":""}`;
     };
 
-    const prior3RevKeys = Array.from({length:3},(_,i)=>new Date(today.getFullYear(),today.getMonth()-3-i,1).toISOString().slice(0,7));
+    const prior3RevKeys = Array.from({length:3},(_,i)=>isoDate(new Date(today.getFullYear(),today.getMonth()-3-i,1)).slice(0,7));
     const prior3Rev = prior3RevKeys.map(k=>revenue.filter(r=>r.date?.startsWith(k)).reduce((s,r)=>s+parseFloat(r.amount||0),0));
     const avg3Prior = prior3Rev.reduce((a,b)=>a+b,0)/3;
     const trendPct = avg3Prior>0?((avg3Rev-avg3Prior)/avg3Prior)*100:0;
@@ -132,7 +133,7 @@ export default function LenderReport(p) {
 
     const months12 = Array.from({length:12},(_,i)=>{
       const d=new Date(today.getFullYear(),today.getMonth()-11+i,1);
-      const k=d.toISOString().slice(0,7);
+      const k=isoDate(d).slice(0,7);
       const label=d.toLocaleDateString("en-US",{month:"short",year:"numeric"});
       const inflow=revenue.filter(r=>r.date?.startsWith(k)).reduce((s,r)=>s+parseFloat(r.amount||0),0);
       const outflow=expenses.filter(e=>e.date?.startsWith(k)).reduce((s,e)=>s+parseFloat(e.amount||0),0);
@@ -352,8 +353,7 @@ export default function LenderReport(p) {
     const totalCurrentAssets = cashAmt+arTotal;
     const totalAssets = totalCurrentAssets+fixedAssetsTotal;
 
-    const now30 = new Date(Date.now()+30*86400000);
-    const apCurrentTotal = payablesList.filter(item=>item.status==="Overdue"||(item.dueDate&&new Date(item.dueDate)<=now30)).reduce((s,item)=>s+parseFloat(item.amountOwed||0),0);
+    const apCurrentTotal = payablesList.filter(item=>item.status==="Overdue"||(item.dueDate&&daysUntil(item.dueDate)<=30)).reduce((s,item)=>s+parseFloat(item.amountOwed||0),0);
     const ltDebtTotal = debtList.reduce((s,d)=>s+parseFloat(d.currentBalance||0),0);
     const totalLiabilities = apCurrentTotal+ltDebtTotal;
     const ownerEquity = totalAssets-totalLiabilities;
@@ -513,7 +513,7 @@ export default function LenderReport(p) {
     const getDays = inv => {
       const d = inv.issueDate||inv.dueDate;
       if(!d) return 0;
-      return Math.floor((Date.now()-new Date(d))/(86400000));
+      return Math.max(0,daysSince(d));
     };
     const grouped = agingBuckets.map(b=>({...b,items:unpaidInvoices.filter(inv=>{const days=getDays(inv);return days>=b.min&&days<=b.max;})}));
     const totalAR = unpaidInvoices.reduce((s,inv)=>s+parseFloat(inv.amount||0),0);
@@ -696,7 +696,7 @@ export default function LenderReport(p) {
     const hasDocType = type => documents.some(d=>d.type===type);
     const hasDocTypes = (...types) => types.some(t=>hasDocType(t));
     const fmtInsExpiry = () => {
-      const valid = (compliance.trucks||[]).filter(t=>t.insuranceExpiry&&new Date(t.insuranceExpiry)>new Date());
+      const valid = (compliance.trucks||[]).filter(t=>t.insuranceExpiry&&daysUntil(t.insuranceExpiry)>=0);
       if(!valid.length) return null;
       const soonest = valid.sort((a,b)=>new Date(a.insuranceExpiry)-new Date(b.insuranceExpiry))[0];
       return soonest.insuranceExpiry;

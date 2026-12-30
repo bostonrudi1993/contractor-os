@@ -1,3 +1,4 @@
+import { isoDate } from "../../dates.js";
 // Routes screen
 export default function Routes(p) {
   const {
@@ -174,8 +175,8 @@ export default function Routes(p) {
                 </div>
                 {(()=>{
                   const weekStart=new Date();weekStart.setDate(weekStart.getDate()-weekStart.getDay());
-                  const weekDisp=dispatches.filter(d=>d.date>=weekStart.toISOString().slice(0,10)).length;
-                  const weekDnr=dnrLog.filter(d=>d.date>=weekStart.toISOString().slice(0,10)).length;
+                  const weekDisp=dispatches.filter(d=>d.date>=isoDate(weekStart)).length;
+                  const weekDnr=dnrLog.filter(d=>d.date>=isoDate(weekStart)).length;
                   const rate=weekDisp>0?(weekDnr/weekDisp*100):0;
                   return rate>0.5?<div style={{...S.card,background:"#1a0808",border:"1px solid #ef444455",color:"#ef4444",fontSize:12,marginBottom:12}}>🚨 DNR rate above threshold ({rate.toFixed(2)}%) — review with Amazon portal</div>:null;
                 })()}

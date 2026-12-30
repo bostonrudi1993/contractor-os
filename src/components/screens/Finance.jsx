@@ -1,3 +1,4 @@
+import { isoDate } from "../../dates.js";
 // Finance screen
 export default function Finance(p) {
   const {
@@ -348,7 +349,7 @@ export default function Finance(p) {
                   }} style={S.btn}>Save Entry</button>
                 </div>}
                 {(()=>{
-                  const monthStr=new Date().toISOString().slice(0,7);
+                  const monthStr=isoDate().slice(0,7);
                   const monthDead=deadMilesLog.filter(d=>d.date&&d.date.startsWith(monthStr)).reduce((s,d)=>s+parseFloat(d.emptyMiles||0),0);
                   const estCost=monthDead*parseFloat(settings.cpm||0.18);
                   return <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(160px,1fr))",gap:12,marginBottom:16}}>

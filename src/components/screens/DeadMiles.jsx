@@ -1,3 +1,4 @@
+import { isoDate } from "../../dates.js";
 // DeadMiles screen
 export default function DeadMiles(p) {
   const {
@@ -105,7 +106,7 @@ export default function DeadMiles(p) {
             }} style={S.btn}>Save Entry</button>
           </div>}
           {(()=>{
-            const monthStr=new Date().toISOString().slice(0,7);
+            const monthStr=isoDate().slice(0,7);
             const monthDead=deadMilesLog.filter(d=>d.date&&d.date.startsWith(monthStr)).reduce((s,d)=>s+parseFloat(d.emptyMiles||0),0);
             const totalOdom=odometer.filter(o=>o.date&&o.date.startsWith(monthStr)).reduce((s,o)=>s+parseFloat(o.reading||0),0);
             const deadPct=totalOdom>0?(monthDead/(monthDead+totalOdom)*100):0;
@@ -118,7 +119,7 @@ export default function DeadMiles(p) {
           })()}
           {(()=>{
             const weeks=[];
-            for(let i=7;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i*7);const wStart=new Date(d);wStart.setDate(wStart.getDate()-wStart.getDay());const wEnd=new Date(wStart);wEnd.setDate(wEnd.getDate()+6);const wStr=wStart.toISOString().slice(0,10);const wEndStr=wEnd.toISOString().slice(0,10);const miles=deadMilesLog.filter(e=>e.date>=wStr&&e.date<=wEndStr).reduce((s,e)=>s+parseFloat(e.emptyMiles||0),0);weeks.push({label:wStr.slice(5),miles});}
+            for(let i=7;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i*7);const wStart=new Date(d);wStart.setDate(wStart.getDate()-wStart.getDay());const wEnd=new Date(wStart);wEnd.setDate(wEnd.getDate()+6);const wStr=isoDate(wStart);const wEndStr=isoDate(wEnd);const miles=deadMilesLog.filter(e=>e.date>=wStr&&e.date<=wEndStr).reduce((s,e)=>s+parseFloat(e.emptyMiles||0),0);weeks.push({label:wStr.slice(5),miles});}
             const maxMiles=Math.max(...weeks.map(w=>w.miles),1);
             return <div style={{...S.card,marginBottom:16}}>
               <div style={{fontSize:12,fontWeight:700,color:"#e8e4d8",marginBottom:8}}>Dead Miles — Last 8 Weeks</div>

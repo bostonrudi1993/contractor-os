@@ -1,14 +1,14 @@
+import { isoDate, daysSince, daysUntil } from "../../dates.js";
 export function calcHealthScore({compliance, revenue, drivers, maintenance, vehicles}) {
   const today = new Date();
-  const monthStr = today.toISOString().slice(0,7);
+  const monthStr = isoDate(today).slice(0,7);
   const lastMonthDate = new Date(today.getFullYear(), today.getMonth()-1, 1);
-  const lastMonthStr = lastMonthDate.toISOString().slice(0,7);
+  const lastMonthStr = isoDate(lastMonthDate).slice(0,7);
   // COMPLIANCE (25 pts)
   const allItems = [...(compliance.trucks||[]),...(compliance.drivers||[])];
   const compFields = ["dotInspection","ifta","irp","registration","insuranceExpiry","cdlExpiry","medCardExpiry","mvrDue","drugTest","annualReview"];
-  const overdue = allItems.filter(item=>compFields.some(f=>item[f]&&new Date(item[f])<today));
-  const soon30 = new Date(today); soon30.setDate(soon30.getDate()+30);
-  const urgent = allItems.filter(item=>compFields.some(f=>item[f]&&new Date(item[f])>=today&&new Date(item[f])<=soon30));
+  const overdue = allItems.filter(item=>compFields.some(f=>item[f]&&daysUntil(item[f])<0));
+  const urgent = allItems.filter(item=>compFields.some(f=>item[f]&&daysUntil(item[f])>=0&&daysUntil(item[f])<=30));
   const compScore = overdue.length>0?0:urgent.length===0?25:urgent.length<=2?15:5;
   // FINANCIAL (25 pts)
   const thisMonthRev = revenue.filter(r=>r.date&&r.date.slice(0,7)===monthStr).reduce((s,r)=>s+parseFloat(r.amount||0),0);
@@ -22,7 +22,7 @@ export function calcHealthScore({compliance, revenue, drivers, maintenance, vehi
   const overdueMaint = maintenance.filter(m=>{
     if(!m.date) return false;
     const newer = maintenance.filter(x=>x.truckName===m.truckName&&new Date(x.date)>new Date(m.date));
-    return newer.length===0&&(Date.now()-new Date(m.date).getTime())>90*24*3600*1000;
+    return newer.length===0&&daysSince(m.date)>=90;
   });
   const vehiclesNoMaint = vehicles.filter(v=>!maintenance.some(m=>m.truckName===v.name||m.truckName===v.nickname));
   const fleetScore = vehiclesNoMaint.length>0?0:overdueMaint.length===0?25:overdueMaint.length===1?15:5;

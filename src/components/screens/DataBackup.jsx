@@ -1,3 +1,4 @@
+import { isoDate } from "../../dates.js";
 // DataBackup screen
 export default function DataBackup(p) {
   const {
@@ -87,7 +88,7 @@ export default function DataBackup(p) {
         const revChange=ly.rev>0?(((cy.rev-ly.rev)/ly.rev)*100).toFixed(1):null;
         const netChange=ly.net!==0?(((cy.net-ly.net)/Math.abs(ly.net))*100).toFixed(1):null;
         // Everything that is saved to the cloud, so nothing is left out when new screens are added.
-        const downloadJSON=()=>{const {documents:docs,...rest}=p.savedState;const allData={exportDate:new Date().toISOString(),version:"ContractorOS-v11",settings,segment,...rest,documents:docs.map(({fileData,...d})=>d)};const blob=new Blob([JSON.stringify(allData,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=`ContractorOS_Backup_${new Date().toISOString().slice(0,10)}.json`;a.click();URL.revokeObjectURL(url);};
+        const downloadJSON=()=>{const {documents:docs,...rest}=p.savedState;const allData={exportDate:new Date().toISOString(),version:"ContractorOS-v11",settings,segment,...rest,documents:docs.map(({fileData,...d})=>d)};const blob=new Blob([JSON.stringify(allData,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=`ContractorOS_Backup_${isoDate()}.json`;a.click();URL.revokeObjectURL(url);};
         const restore=(data)=>{
           Object.entries(p.savedSetters).forEach(([name,setter])=>{
             if(data[name]===undefined) return;

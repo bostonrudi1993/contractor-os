@@ -1,3 +1,4 @@
+import { isoDate, daysSince } from "../../dates.js";
 // Claims screen
 import { useState } from "react";
 export default function Claims(p) {
@@ -112,7 +113,7 @@ export default function Claims(p) {
             <button className="hov" onClick={()=>{
               const drv=drivers.find(d=>String(d.id)===String(claimForm.driverId));
               setDamageClaims(p=>[{claimStatus:"Open",...claimForm,id:Date.now(),driverName:drv?.name||""},...p]);
-              setClaimForm({date:new Date().toISOString().slice(0,10),driverId:"",customerAddress:"",deliveryType:"Appliance",itemDescription:"",damageDescription:"",estimatedValue:"",claimStatus:"Open",claimAmount:"",resolution:"",notes:""});
+              setClaimForm({date:isoDate(),driverId:"",customerAddress:"",deliveryType:"Appliance",itemDescription:"",damageDescription:"",estimatedValue:"",claimStatus:"Open",claimAmount:"",resolution:"",notes:""});
               setShowAddClaim(false);
             }} style={S.btn}>Save Claim</button>
           </div>}
@@ -123,7 +124,7 @@ export default function Claims(p) {
             </div>
             {damageClaims.filter(c=>c.claimStatus==="Open").length===0&&<div style={{color:"#999",fontSize:12}}>No open claims.</div>}
             {damageClaims.filter(c=>c.claimStatus==="Open").map(c=>{
-              const daysOpen=Math.floor((Date.now()-new Date(c.date).getTime())/(1000*60*60*24));
+              const daysOpen=daysSince(c.date);
               return <div key={c.id} style={{...S.card,marginBottom:8,border:daysOpen>=14?"1px solid #f59e0b55":""}}>
                 <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start"}}>
                   <div>
