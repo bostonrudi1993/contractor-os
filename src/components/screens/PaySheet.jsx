@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { isoDate, parseDay } from "../../dates.js";
 import { isLinkedExpense } from "../../money.js";
 import {
-  KINDS, DAY_NAMES, DEFAULT_WEEK_START, addDays, cents, dayId, debtsOf, describe, fitDeductions, leftOn, makePayRun, money, personWeek, rowsFor, weekStartOf,
+  KINDS, DAY_NAMES, DEFAULT_WEEK_START, addDays, cents, dayId, dayPay, debtsOf, describe, fitDeductions, leftOn, makePayRun, money, personWeek, planOf, planOfRow, planText, rowsFor, samePlan, weekStartOf,
 } from "../../paySheet.js";
 
 // Payroll → Pay sheet. Tap the days each person worked; the math lives in src/paySheet.js.
@@ -25,15 +25,22 @@ const readAmount = (text) => {
   return /^\d+(\.\d{1,2})?$/.test(t) ? parseFloat(t) : NaN;
 };
 
-function Amount({ id = "ps-amount", title, value, onChange }) {
-  const step = (n) => onChange(String(Math.max(0, cents(readAmount(value) || 0) + n * 100) / 100));
+// Pay per stop can have up to four decimals, such as 1.725.
+const readRate = (text) => {
+  const t = String(text).replace(/[$,\s]/g, "");
+  return /^\d*\.?\d{1,4}$|^\d+(\.\d{1,4})?$/.test(t) ? parseFloat(t) : NaN;
+};
+const usesStops = (r) => planOfRow(r).kind !== "day";
+
+function Amount({ id = "ps-amount", title, value, onChange, by = 10 }) {
+  const step = (n) => onChange(String(Math.max(0, Math.round((readRate(value) || 0) * 1e4) + Math.round(n * 1e4)) / 1e4));
   return (
     <div style={label}>
       <label htmlFor={id}>{title}</label>
       <div style={{ display: "grid", gridTemplateColumns: "64px minmax(0,1fr) 64px", gap: 8 }}>
-        <button type="button" style={btn} aria-label="10 less" onClick={() => step(-10)}>−10</button>
+        <button type="button" style={btn} aria-label={`${by} less`} onClick={() => step(-by)}>−{by}</button>
         <input id={id} inputMode="decimal" autoComplete="off" value={value} onChange={(e) => onChange(e.target.value)} style={{ ...field, textAlign: "center" }} />
-        <button type="button" style={btn} aria-label="10 more" onClick={() => step(10)}>+10</button>
+        <button type="button" style={btn} aria-label={`${by} more`} onClick={() => step(by)}>+{by}</button>
       </div>
     </div>
   );
@@ -86,6 +93,33 @@ function DayForm({ person, item, onSave, onClear, onClose }) {
   );
 }
 
+// A day that depends on stops: how many, and the rate that day.
+function StopsForm({ person, item, date, onSave, onClear, onClose }) {
+  const plan = item ? planOfRow(item) : person.plan, byStop = plan.kind === "stop";
+  const [stops, setStops] = useState(item ? String(item.stops) : "");
+  const [rate, setRate] = useState(String(plan.rate));
+  const [note, setNote] = useState(item?.note || "");
+  const [error, setError] = useState("");
+  const n = stops.trim() === "" && !byStop ? 0 : readAmount(stops), r = byStop ? readRate(rate) : readAmount(rate);
+  const pay = n >= 0 && r > 0 ? dayPay({ ...plan, rate: r }, n) : null;
+  const day = parseDay(date).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" });
+  return (
+    <Form title={`${person.name}, ${day}`} onClose={onClose} error={error} onSave={() => {
+      if (!(byStop ? n > 0 : n >= 0) || n % 1) return setError("Enter the stops as a whole number, such as 120.");
+      if (!(r > 0)) return setError(byStop ? "Enter the pay for each stop, such as 1.75." : "Enter a rate above 0, such as 220.");
+      onSave({ ...pay, note: note.trim() });
+    }}>
+      <Amount id="ps-stops" title="Stops this day" value={stops} onChange={setStops} />
+      <Amount id="ps-rate" title={byStop ? "Pay for each stop, this day only" : "Day rate, this day only"} value={rate} onChange={setRate} by={byStop ? 0.05 : 10} />
+      <p style={small} aria-live="polite">{pay && (n > 0 || !byStop) ? `${describe([{ type: "day", ...pay }])} = ${money(cents(pay.rate))}. ` : ""}Usual pay: {planText(person.plan)}.</p>
+      <label style={label}>Why (optional)
+        <input value={note} maxLength={80} autoComplete="off" placeholder="Long route, holiday…" onChange={(e) => setNote(e.target.value)} style={field} />
+      </label>
+      {item && <button type="button" style={btn} onClick={onClear}>Didn’t work this day</button>}
+    </Form>
+  );
+}
+
 // Adds or edits a bonus, or a debt (damages or an advance) and how much of it to take off this week.
 function ExtraForm({ person, bonus, debt, paidBefore = 0, payBefore, suggest, onSave, onRemove, onClose }) {
   const editing = bonus || debt;
@@ -134,36 +168,55 @@ function ExtraForm({ person, bonus, debt, paidBefore = 0, payBefore, suggest, on
   );
 }
 
-function PersonForm({ person, canUpdateWeek, onSave, onRemove, onClose }) {
+const KINDS_OF_PAY = [["day", "By the day"], ["stop", "By the stop"], ["extra", "Day plus extra stops"]];
+function PersonForm({ person, byStops, canUpdateWeek, onSave, onRemove, onClose }) {
+  const was = person?.plan;
   const [name, setName] = useState(person?.name || "");
-  const [rate, setRate] = useState(person?.rate > 0 ? String(person.rate) : "");
+  const [kind, setKind] = useState(was?.kind || "day");
+  const [rate, setRate] = useState(was?.rate > 0 ? String(was.rate) : "");
+  const [extra, setExtra] = useState(was?.extra ? String(was.extra) : "");
+  const [after, setAfter] = useState(was?.after ? String(was.after) : "");
   const [week, setWeek] = useState(false);
   const [error, setError] = useState("");
+  const byStop = kind === "stop", same = was?.kind === kind;
+  const pick = (k) => { if ((k === "stop") !== byStop) setRate((was?.kind === "stop") === (k === "stop") && was?.rate > 0 ? String(was.rate) : ""); setKind(k); };
   return (
     <Form title={person ? "Edit person" : "Add a person"} onClose={onClose} error={error} onSave={() => {
-      const r = readAmount(rate);
+      const r = byStop ? readRate(rate) : readAmount(rate), more = readRate(extra), over = after.trim() === "" ? 0 : readAmount(after);
       if (!name.trim()) return setError("Enter a name.");
-      if (!(r > 0)) return setError("Enter a daily rate above 0, such as 180.");
-      onSave({ name: name.trim(), rate: r, week });
+      if (!(r > 0)) return setError(byStop ? "Enter the pay for each stop, such as 1.75." : "Enter a daily rate above 0, such as 180.");
+      if (kind === "extra" && !(more > 0)) return setError("Enter the pay for each extra stop, such as 1.");
+      if (kind === "extra" && (!(over >= 0) || over % 1)) return setError("Enter how many stops the day rate covers, such as 100.");
+      onSave({ name: name.trim(), plan: kind === "extra" ? { kind, rate: r, extra: more, after: over } : { kind, rate: r }, week: week && same });
     }}>
       <label style={label}>Name
         <input value={name} maxLength={60} autoComplete="off" onChange={(e) => setName(e.target.value)} style={field} />
       </label>
-      <Amount title="Usual daily rate" value={rate} onChange={setRate} />
-      {person && <p style={small}>Days already tapped keep the rate they had.</p>}
-      {canUpdateWeek && (
+      {byStops && <div role="group" aria-label="Paid" style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+        {KINDS_OF_PAY.map(([k, text]) => (
+          <button key={k} type="button" aria-pressed={kind === k} onClick={() => pick(k)}
+            style={{ ...btn, flex: "1 1 auto", ...(kind === k ? { background: INK, color: "#111", fontWeight: 600 } : {}) }}>{text}</button>
+        ))}
+      </div>}
+      <Amount title={byStop ? "Usual pay for each stop" : "Usual daily rate"} value={rate} onChange={setRate} by={byStop ? 0.05 : 10} />
+      {kind === "extra" && <>
+        <Amount id="ps-after" title="Stops the day rate covers" value={after} onChange={setAfter} />
+        <Amount id="ps-extra" title="Pay for each stop after that" value={extra} onChange={setExtra} by={0.25} />
+      </>}
+      {person && <p style={small}>Days already {kind === "day" ? "tapped" : "entered"} keep the rate they had.</p>}
+      {canUpdateWeek && same && (
         <label style={{ display: "flex", gap: 10, alignItems: "center", minHeight: 44, fontSize: 15 }}>
           <input type="checkbox" checked={week} onChange={(e) => setWeek(e.target.checked)} style={{ width: 22, height: 22, flexShrink: 0 }} />
           Use the new rate for this week’s usual days too
         </label>
       )}
       {person && <button type="button" style={btn} onClick={onRemove}>No longer works here</button>}
-      {!person && <p style={small}>This also adds them to your Drivers screen.</p>}
+      {!person && <p style={small}>This also adds them to your list of drivers.</p>}
     </Form>
   );
 }
 
-export default function PaySheet({ accent, drivers, setDrivers, payroll, setPayroll, setExpenses, paySheet, setPaySheet, settings, setSettings }) {
+export default function PaySheet({ accent, byStops, drivers, setDrivers, payroll, setPayroll, setExpenses, paySheet, setPaySheet, settings, setSettings }) {
   const today = isoDate();
   const startsOn = settings.payWeekStart ?? DEFAULT_WEEK_START;
   // A day inside the week on screen. Opens on last week if someone there still needs paying.
@@ -186,19 +239,23 @@ export default function PaySheet({ accent, drivers, setDrivers, payroll, setPayr
   const fmt = (d) => parseDay(d).toLocaleDateString("en-US", { month: "short", day: "numeric" });
   const week = `${fmt(start)} to ${fmt(dates[6])}`;
 
-  // People paid by the day, plus anyone else with days this week (even if since removed).
-  const daily = drivers.filter((d) => d.status === "active" && d.payType === "per_day");
-  const others = drivers.filter((d) => d.status === "active" && d.payType !== "per_day").length;
-  const people = daily.map((d) => ({ id: d.id, name: d.name, rate: parseFloat(d.payRate) || 0, driver: d }));
+  // People paid by the day or by the stop, plus anyone else with days this week (even if since removed).
+  const paidHere = (d) => d.payType === "per_day" || (byStops && d.payType === "per_stop");
+  const daily = drivers.filter((d) => d.status === "active" && paidHere(d));
+  const others = drivers.filter((d) => d.status === "active" && !paidHere(d)).length;
+  const people = daily.map((d) => ({ id: d.id, name: d.name, plan: planOf(d, byStops), driver: d }));
   paySheet.forEach((r) => {
     if (r.type === "debt" || r.date < start || r.date > dates[6] || people.some((p) => String(p.id) === String(r.driverId))) return;
     const d = drivers.find((x) => String(x.id) === String(r.driverId));
-    people.push({ id: r.driverId, name: d?.name || r.name, rate: parseFloat(d?.payRate) || parseFloat(r.rate) || 0, driver: d, gone: true });
+    people.push({ id: r.driverId, name: d?.name || r.name, plan: parseFloat(d?.payRate) ? planOf(d, byStops) : planOfRow(r.type === "day" ? r : { rate: 0 }), driver: d, gone: true });
   });
-  const list = people.map((p) => ({ ...p, week: personWeek(paySheet, payroll, p.id, start), debts: debtsOf(paySheet, p.id, dates[6]) }));
+  const list = people.map((p) => ({ ...p, rate: p.plan.rate, week: personWeek(paySheet, payroll, p.id, start), debts: debtsOf(paySheet, p.id, dates[6]) }));
   const active = list.filter((p) => p.week.rows.length);
   const unpaid = active.filter((p) => !p.week.settled);
   const left = unpaid.reduce((sum, p) => sum + p.week.due.send, 0);
+
+  // A day at the person's usual rate, not one that was changed.
+  const isUsual = (p, r) => r.type === "day" && (p.plan.kind === "day" ? !usesStops(r) && cents(r.rate) === cents(p.rate) : samePlan(planOfRow(r), p.plan));
 
   const say = (text, undo) => setToast({ text, undo });
   const close = () => setOpen(null);
@@ -211,8 +268,9 @@ export default function PaySheet({ accent, drivers, setDrivers, payroll, setPayr
   const tapDay = (p, date) => {
     const r = p.week.rows.find((x) => x.type === "day" && x.date === date);
     if (p.week.settled || (r && p.week.isPaidRow(r))) return locked(p);
-    if (r) return setOpen({ form: "day", person: p, item: r });
+    if (r) return setOpen({ form: usesStops(r) ? "stops" : "day", person: p, item: r, date });
     if (!(p.rate > 0)) return setOpen({ form: "person", person: p }); // no usual rate yet
+    if (p.plan.kind !== "day") return setOpen({ form: "stops", person: p, date });
     setToast(null);
     addRow(dayRow(p, date));
   };
@@ -222,7 +280,7 @@ export default function PaySheet({ accent, drivers, setDrivers, payroll, setPayr
     setExpenses((s) => s.filter((e) => !runs.some((run) => isLinkedExpense(e, "payroll", run, run.gross))));
   };
   const markPaid = (p) => {
-    const { run, expense } = makePayRun({ driverId: p.id, name: p.name, payRate: p.rate, open: p.week.open, start, today, payroll });
+    const { run, expense } = makePayRun({ driverId: p.id, name: p.name, payType: p.plan.kind === "stop" ? "per_stop" : "per_day", payRate: p.rate, open: p.week.open, start, today, payroll });
     const ids = p.week.open.map((r) => r.id);
     setPayroll((s) => [run, ...s.filter((r) => r.id !== run.id)]);
     if (expense) setExpenses((s) => [expense, ...s.filter((e) => e.id !== expense.id)]);
@@ -230,13 +288,14 @@ export default function PaySheet({ accent, drivers, setDrivers, payroll, setPayr
     say(`${p.name} marked paid`, () => undoPaid([run]));
   };
 
-  const savePerson = (p, { name, rate, week: wholeWeek }) => {
-    if (!p) setDrivers((s) => [...s, { name, route: "", payType: "per_day", payRate: String(rate), ytdPay: "", phone: "", hireDate: "", status: "active", id: Date.now(), incidents: [], scores: [] }]);
+  const savePerson = (p, { name, plan, week: wholeWeek }) => {
+    const pay = { payType: plan.kind === "stop" ? "per_stop" : "per_day", payRate: String(plan.rate), ...((plan.extra || p?.plan.extra) && { bonusRate: plan.extra || "", bonusAfter: plan.after || "" }) };
+    if (!p) setDrivers((s) => [...s, { name, route: "", ...pay, ytdPay: "", phone: "", hireDate: "", status: "active", id: Date.now(), incidents: [], scores: [] }]);
     else {
-      setDrivers((s) => s.map((d) => (String(d.id) === String(p.id) ? { ...d, name, payRate: String(rate) } : d)));
+      setDrivers((s) => s.map((d) => (String(d.id) === String(p.id) ? { ...d, name, ...pay, ...(plan.kind === p.plan.kind && { payType: d.payType }) } : d)));
       if (wholeWeek) {
-        const ids = p.week.open.filter((r) => r.type === "day" && cents(r.rate) === cents(p.rate)).map((r) => r.id);
-        setPaySheet((s) => s.map((r) => (ids.includes(r.id) ? { ...r, rate } : r)));
+        const ids = p.week.open.filter((r) => isUsual(p, r)).map((r) => r.id);
+        setPaySheet((s) => s.map((r) => (ids.includes(r.id) ? { ...r, ...dayPay(plan, r.stops) } : r)));
       }
     }
     close();
@@ -293,7 +352,7 @@ export default function PaySheet({ accent, drivers, setDrivers, payroll, setPayr
   };
 
   const lastWeek = daily.length && !active.length
-    ? people.filter((p) => p.rate > 0).flatMap((p) => rowsFor(paySheet, p.id, addDays(start, -7)).filter((r) => r.type === "day").map((r) => dayRow(p, addDays(r.date, 7))))
+    ? list.filter((p) => p.rate > 0 && p.plan.kind === "day").flatMap((p) => rowsFor(paySheet, p.id, addDays(start, -7)).filter((r) => r.type === "day" && !usesStops(r)).map((r) => dayRow(p, addDays(r.date, 7))))
     : [];
   const copyLastWeek = () => {
     const ids = lastWeek.map((r) => r.id);
@@ -325,7 +384,7 @@ export default function PaySheet({ accent, drivers, setDrivers, payroll, setPayr
         <div style={row}>
           <button style={{ ...btn, border: 0, padding: "0 4px", textAlign: "left", flex: 1, minWidth: 0, lineHeight: 1.25 }} disabled={!p.driver} onClick={() => setOpen({ form: "person", person: p })}>
             <span style={{ display: "block", fontSize: 18, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</span>
-            <span style={small}>{p.rate > 0 ? `${money(cents(p.rate))} a day` : "Tap to set a daily rate"}</span>
+            <span style={small}>{p.rate > 0 ? planText(p.plan) : "Tap to set the pay"}</span>
           </button>
           <div style={{ textAlign: "right" }}>
             <div style={{ ...big, color: total < 0 ? BAD : INK }}>{money(total)}</div>
@@ -336,19 +395,20 @@ export default function PaySheet({ accent, drivers, setDrivers, payroll, setPayr
         <div style={{ display: "grid", gridTemplateColumns: "repeat(7,minmax(0,1fr))", gap: 4 }}>
           {dates.map((date) => {
             const r = w.rows.find((x) => x.type === "day" && x.date === date);
-            const changed = r && (cents(r.rate) !== cents(p.rate) || r.note);
+            const changed = r && (!isUsual(p, r) || r.note);
+            const shown = !r ? "–" : planOfRow(r).kind === "stop" ? r.stops : p.plan.kind === "stop" ? `$${r.rate}` : r.rate; // stops, or the day's pay
             const name = parseDay(date).toLocaleDateString("en-US", { weekday: "short" });
             return (
-              <button key={date} onClick={() => tapDay(p, date)} aria-label={`${p.name}, ${name} ${fmt(date)}, ${r ? money(cents(r.rate)) : "not worked"}`}
+              <button key={date} onClick={() => tapDay(p, date)} aria-label={`${p.name}, ${name} ${fmt(date)}, ${!r ? "not worked" : usesStops(r) ? `${r.stops} stops, ${money(cents(r.rate))}` : money(cents(r.rate))}`}
                 style={{ ...btn, padding: "4px 0", minHeight: 56, fontSize: 13, lineHeight: 1.2, color: r ? (changed ? "#2b1c00" : "#3b3831") : DIM, background: r ? (changed ? CHANGED : INK) : "transparent", borderColor: r ? (changed ? CHANGED : INK) : LINE }}>
-                {name}<b style={{ display: "block", fontFamily: HEAD, fontSize: 19, color: r ? "#111" : DIM }}>{r ? r.rate : "–"}</b>
+                {name}<b style={{ display: "block", fontFamily: HEAD, fontSize: 19, color: r ? "#111" : DIM }}>{shown}</b>{r && usesStops(r) && <span style={{ fontSize: 11, color: "#3b3831" }}>{r.perStop != null ? "stops" : `${r.stops} st.`}</span>}
               </button>
             );
           })}
         </div>
         {(noted.length > 0 || extras.length > 0 || waiting.length > 0) && (
           <ul style={{ listStyle: "none", margin: 0, padding: "0 4px", fontSize: 14, overflowWrap: "anywhere" }}>
-            {noted.map((r) => <li key={r.id} style={{ padding: "4px 0" }}>{parseDay(r.date).toLocaleDateString("en-US", { weekday: "short" })} {money(cents(r.rate))}: {r.note}</li>)}
+            {noted.map((r) => <li key={r.id} style={{ padding: "4px 0" }}>{parseDay(r.date).toLocaleDateString("en-US", { weekday: "short" })} {usesStops(r) ? describe([r]) : money(cents(r.rate))}: {r.note}</li>)}
             {extras.map((r) => (
               <li key={r.id}>
                 <button style={line} onClick={() => {
@@ -423,8 +483,8 @@ export default function PaySheet({ accent, drivers, setDrivers, payroll, setPayr
         </div>
         <p style={{ ...small, marginBottom: 12 }}>{listView
           ? "Pay each person from your bank, then mark them paid here. The app doesn’t send money."
-          : "Tap a day worked. Tap it again to change that day’s rate or clear it."}</p>
-        {!listView && !list.length && <p>Add the people you pay by the day, then tap the days they worked.</p>}
+          : `Tap a day worked${list.some((p) => p.plan.kind !== "day") ? ". For people whose pay depends on stops, enter how many" : ""}. Tap it again to change that day’s rate or clear it.`}</p>
+        {!listView && !list.length && <p>Add the people you pay, then tap the days they worked.</p>}
         {listView && !active.length && <p>No days yet this week. Go back and tap the days people worked.</p>}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(min(100%,328px),1fr))", gap: 12 }}>
           {listView ? active.map(payCard) : list.map(dayCard)}
@@ -443,7 +503,7 @@ export default function PaySheet({ accent, drivers, setDrivers, payroll, setPayr
             </>
           )}
         </div>
-        {!listView && others > 0 && <p style={small}>{others === 1 ? "1 active driver isn’t" : `${others} active drivers aren’t`} paid by the day, so {others === 1 ? "they’re" : "they are"} not shown. Change the pay type in Drivers to add them.</p>}
+        {!listView && others > 0 && <p style={small}>{others === 1 ? "1 active driver isn’t" : `${others} active drivers aren’t`} paid by the day{byStops ? " or by the stop" : ""}, so {others === 1 ? "they’re" : "they are"} not shown. Change the pay type in Drivers to add them.</p>}
         <div style={{ position: "fixed", left: "var(--cos-rail,0px)", right: 0, bottom: "var(--cos-nav,0px)", zIndex: 100, background: "#262521", borderTop: `1px solid ${LINE}`, padding: "12px 16px calc(12px + env(safe-area-inset-bottom,0px))" }}>
           {toast && (
             <div role="status" style={{ ...row, position: "absolute", left: 16, right: 16, bottom: "calc(100% + 10px)", maxWidth: 448, margin: "0 auto", minHeight: 56, background: INK, color: "#111", borderRadius: 10, padding: "6px 6px 6px 16px" }}>
@@ -464,10 +524,13 @@ export default function PaySheet({ accent, drivers, setDrivers, payroll, setPayr
       {open?.form === "day" && <DayForm {...open} onClose={close}
         onSave={(v) => { editRow(open.item.id, v); close(); }}
         onClear={() => { removeRow(open.item, `Day cleared for ${open.person.name}`); close(); }} />}
+      {open?.form === "stops" && <StopsForm {...open} onClose={close}
+        onSave={(v) => { if (open.item) editRow(open.item.id, v); else addRow({ ...dayRow(open.person, open.date), ...v }); setToast(null); close(); }}
+        onClear={() => { removeRow(open.item, `Day cleared for ${open.person.name}`); close(); }} />}
       {open?.form === "extra" && <ExtraForm {...open} onClose={close} onSave={(v) => saveExtra(open, v)}
         onRemove={open.debt && !open.canDelete ? null : () => removeExtra(open)} />}
-      {open?.form === "person" && <PersonForm person={open.person} onClose={close}
-        canUpdateWeek={open.person?.week.open.some((r) => r.type === "day" && cents(r.rate) === cents(open.person.rate))}
+      {open?.form === "person" && <PersonForm byStops={byStops} person={open.person} onClose={close}
+        canUpdateWeek={open.person?.week.open.some((r) => isUsual(open.person, r))}
         onSave={(v) => savePerson(open.person, v)} onRemove={() => retire(open.person)} />}
       {open?.form === "copy" && (
         <Sheet title="Copy this" onClose={close}>

@@ -14,6 +14,7 @@ const PATHS = {
   damage: "M12 4 2.500 20h19zM12 10v5M12 17.500v.1",
   in: "M12 4v12M7 11l5 5 5-5M4 20h16",
   out: "M12 16V4M7 9l5-5 5 5M4 20h16",
+  route: "M8.500 18a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0M20.500 6a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0M8.500 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.500",
   advance: "M20.500 12a8.500 8.500 0 1 1-17 0 8.500 8.500 0 0 1 17 0M12 7v10M14.500 9c-1-1-5-1-5 1s5 1.500 5 3.500-4 2-5 1",
 };
 export const Icon = ({ name }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={PATHS[name]} /></svg>;
@@ -22,6 +23,12 @@ export const Icon = ({ name }) => <svg viewBox="0 0 24 24" aria-hidden="true"><p
 export const readNumber = (text) => {
   const t = String(text ?? "").replace(/[$,\s]/g, "");
   return t === "" ? null : /^\d+(\.\d{1,2})?$/.test(t) ? parseFloat(t) : NaN;
+};
+
+// The same for pay per stop or per package, which can have up to four decimals, such as 1.725.
+export const readRate = (text) => {
+  const t = String(text ?? "").replace(/[$,\s]/g, "");
+  return t === "" ? null : /^(\d+\.?\d{0,4}|\.\d{1,4})$/.test(t) ? parseFloat(t) : NaN;
 };
 
 export const Text = ({ name, label, value = "", ...rest }) => (
@@ -53,7 +60,7 @@ export function Sheet({ title, save = "Save", onSave, onClose, children }) {
     if (!onSave || busy) return;
     const f = new FormData(e.target);
     setBusy(true);
-    const message = await onSave({ get: (n) => String(f.get(n) ?? "").trim(), num: (n) => readNumber(f.get(n)), all: (n) => f.getAll(n), file: (n) => (f.get(n)?.size ? f.get(n) : null) });
+    const message = await onSave({ get: (n) => String(f.get(n) ?? "").trim(), num: (n) => readNumber(f.get(n)), rate: (n) => readRate(f.get(n)), all: (n) => f.getAll(n), file: (n) => (f.get(n)?.size ? f.get(n) : null) });
     if (message) { setError(message); setBusy(false); } else onClose();
   };
   return (

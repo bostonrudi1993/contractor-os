@@ -6,7 +6,7 @@
 // One id per person per day means nobody can be on two trucks on the same day, and each person
 // sees their own run on the driver page.
 // ─────────────────────────────────────────────────────────────────────────────
-import { cents, dayId } from "./paySheet.js";
+import { cents, dayId, dayPay, planOf, planOfRow } from "./paySheet.js";
 
 const eq = (a, b) => String(a) === String(b);
 const live = (d) => d.status !== "cancelled";
@@ -50,19 +50,29 @@ export function copyCrews(dispatches, from, to, trucks, people) {
   }, dispatches);
 }
 
-// Keeps the pay sheet in step with trucks marked Done. Only touches days it added itself:
+// Keeps the pay sheet in step with runs marked Done. Only touches days it added itself:
 // a day you typed, changed, or already paid is left alone.
-export function syncPayDays(sheet, payroll, dispatches, date, people) {
+// Pay that depends on stops is worked out from the run, and it follows the stops if those change later.
+// byRoute: also count runs that have a route but no truck. byStops: this business type pays people by the stop.
+export function syncPayDays(sheet, payroll, dispatches, date, people, byRoute = false, byStops = false) {
   const paid = (r) => r.runId && payroll.some((p) => p.id === r.runId);
-  const done = (id) => dispatches.some((d) => d.date === date && eq(d.driverId, id) && d.vehicleName && d.status === "completed");
+  const done = (id) => dispatches.filter((d) => d.date === date && eq(d.driverId, id) && (d.vehicleName || (byRoute && d.routeName)) && d.status === "completed");
   return people.reduce((list, p) => {
     const row = list.find((r) => r.type === "day" && r.date === date && eq(r.driverId, p.id));
-    if (done(p.id)) {
-      const rate = parseFloat(p.payRate) || 0;
-      if (row || p.payType !== "per_day" || !(rate > 0)) return list;
-      return [...list, { id: dayId(p.id, date), type: "day", driverId: p.id, name: p.name, date, rate, note: "", runId: null, autoRate: rate }];
-    }
     const untouched = row && row.autoRate != null && cents(row.rate) === cents(row.autoRate) && !row.note && !paid(row);
+    const runs = done(p.id), was = row && planOfRow(row);
+    const stops = runs.reduce((n, r) => n + (parseInt(r.stops) || 0), 0);
+    if (runs.length && row && !(untouched && was.kind !== "day")) return list;
+    if (runs.length && row && (stops || was.kind === "extra")) { // keep the rate that day already had
+      const pay = dayPay(was, stops);
+      return row.stops === stops ? list : list.map((r) => (r === row ? { ...r, ...pay, autoRate: pay.rate } : r));
+    }
+    if (runs.length && !row) {
+      const plan = planOf(p, byStops);
+      if (!(plan.rate > 0) || (plan.kind === "stop" ? !stops : p.payType !== "per_day")) return list;
+      const pay = dayPay(plan, stops);
+      return [...list, { id: dayId(p.id, date), type: "day", driverId: p.id, name: p.name, date, ...pay, note: "", runId: null, autoRate: pay.rate }];
+    }
     return untouched ? list.filter((r) => r !== row) : list;
   }, sheet);
 }
