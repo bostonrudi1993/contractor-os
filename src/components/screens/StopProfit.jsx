@@ -70,8 +70,9 @@ export default function StopProfit(p) {
     const bonusRate = parseFloat(dr.bonusRate||0);
     let bonus=0, bonusDesc="";
     if(bonusRate>0 && dr.payType==="per_day" && myStops>0){
-      bonus=myStops*bonusRate;
-      bonusDesc=` + $${bonus.toFixed(2)} stop bonus (${myStops} × $${bonusRate.toFixed(2)})`;
+      const extraStops = Math.max(0, myStops-parseFloat(dr.bonusAfter||0)); // the day rate covers the first ones
+      bonus=extraStops*bonusRate;
+      bonusDesc=` + $${bonus.toFixed(2)} stop bonus (${extraStops} × $${bonusRate.toFixed(2)})`;
     }
     return {name:dr.name||d.driverName,pay:base+bonus,desc:`${desc}${bonusDesc}`,needsHours:dr.payType==="hourly"&&hours===0,driverKey:d.driverName||dr.id,stopsKey:stopCrew.length>1&&paidByStop(dr)?dr.id:null,myStops};
   });

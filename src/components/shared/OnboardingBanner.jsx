@@ -23,9 +23,9 @@ export default function OnboardingBanner({onboardStep, setOnboardStep, onboardDi
   ];
   // The simple pages have a bar of five buttons instead of the ☰ menu, and their own page names.
   if(simple) {
-    steps[0] = { num:1, title:"Five pages, one Add button", icon:"👋", desc:"Today, People, Trucks and Money are always on screen. Everything else is under More. Use Add to log fuel, repairs, damages and more.", action:"Next", specialAction:()=>{} };
+    steps[0] = { num:1, title:"Five pages, one Add button", icon:"👋", desc:"Today, People, Trucks and Money are always on screen. Everything else is under More. Use Add to log fuel, repairs, costs and more.", action:"Next", specialAction:()=>{} };
     Object.assign(steps[1], { action:"Go to Trucks", screen:"trucks", desc:"Add each truck once. Its miles, papers and costs stay together." });
-    Object.assign(steps[2], { title:"Add Your People", action:"Go to People", screen:"people", desc:"Add the drivers and helpers on your trucks, with what each one earns in a day." });
+    Object.assign(steps[2], { title:"Add Your People", action:"Go to People", screen:"people", desc:"Add the drivers and helpers on your trucks, with what each one earns in a day or for each stop." });
     Object.assign(steps[3], { title:"Set the Dates on Papers", action:"Go to Trucks", screen:"trucks", desc:"Open a truck and enter its insurance, registration and inspection dates. Today shows you when one is about to run out." });
     Object.assign(steps[4], { action:"Go to Money", screen:"money" });
   }

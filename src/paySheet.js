@@ -3,6 +3,9 @@
 //
 // Think of cos_pay_sheet as one SQL table. Each row is either:
 //   a day worked   { id, type:"day", driverId, name, date, rate, note, runId }
+//                  rate is what the whole day pays. Days that depend on stops also keep how it was worked out:
+//                  by the stop            { stops, perStop }                      rate = stops × perStop
+//                  day plus extra stops   { stops, base, extraRate, extraAfter }  rate = base + (stops − extraAfter) × extraRate
 //   an adjustment  { id, type:"damages" | "advance" | "bonus", driverId, name, date, amount, note, runId, debtId }
 //   a debt         { id, type:"debt", kind:"damages" | "advance", driverId, name, date, amount, note }
 //
@@ -49,12 +52,43 @@ export function totals(rows) {
   return { days, extras, earned, net, send: Math.max(0, net) }; // never send less than nothing
 }
 
-// "4 × $180 + 1 × $220 − $60 damages"
+// Lowe's and Home Depot crews are paid by the day only. The other business types can also pay by the stop.
+export const paysByStop = (segment) => segment !== "lastmile";
+// Pay per stop can have a third decimal, such as $1.725.
+export const perStopText = (x) => `$${Number(x).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
+// How someone is paid: kind "day", "stop", or "extra" (a day rate plus an amount for each stop over a number).
+// On a driver that is payType + payRate, and for extra stops also bonusRate + bonusAfter.
+export function planOf(driver, byStops) {
+  const n = (x) => parseFloat(x) || 0, rate = n(driver?.payRate);
+  if (byStops && driver?.payType === "per_stop") return { kind: "stop", rate };
+  if (byStops && driver?.payType === "per_day" && n(driver.bonusRate) > 0) return { kind: "extra", rate, extra: n(driver.bonusRate), after: n(driver.bonusAfter) };
+  return { kind: "day", rate };
+}
+export const planOfRow = (r) => (r.perStop != null ? { kind: "stop", rate: r.perStop } : r.extraRate != null ? { kind: "extra", rate: r.base, extra: r.extraRate, after: r.extraAfter } : { kind: "day", rate: r.rate });
+export const samePlan = (a, b) => a.kind === b.kind && a.rate === b.rate && a.extra === b.extra && a.after === b.after;
+export const planText = (p) => (p.kind === "stop" ? `${perStopText(p.rate)} a stop` : `${money(cents(p.rate))} a day${p.kind === "extra" ? `, plus ${perStopText(p.extra)} for each stop ${p.after > 0 ? `over ${p.after}` : ""}`.trimEnd() : ""}`);
+// The pay fields of a day row for this many stops.
+export function dayPay(plan, stops) {
+  if (plan.kind === "stop") return { rate: stopPay(stops, plan.rate), stops, perStop: plan.rate };
+  if (plan.kind === "extra") return { rate: (cents(plan.rate) + cents(stopPay(Math.max(0, stops - plan.after), plan.extra))) / 100, stops, base: plan.rate, extraRate: plan.extra, extraAfter: plan.after };
+  return { rate: plan.rate };
+}
+// What a day of stops pays. Rounded to whole cents, like a day rate.
+export const stopPay = (stops, perStop) => Math.round(stops * perStop * 100 + 1e-6) / 100;
+
+// "4 × $180 + 1 × $220 − $60 damages", or "482 stops × $1.75" for people paid by the stop
 export function describe(rows) {
   const { days, extras } = totals(rows);
   const byRate = new Map();
-  days.forEach((r) => byRate.set(cents(r.rate), (byRate.get(cents(r.rate)) || 0) + 1));
-  const text = [...byRate].map(([rate, n]) => `${n} × ${money(rate)}`).join(" + ")
+  const byStop = new Map();
+  const byExtra = new Map();
+  days.forEach((r) => {
+    if (r.perStop != null) return byStop.set(r.perStop, (byStop.get(r.perStop) || 0) + r.stops);
+    const rate = cents(r.extraRate != null ? r.base : r.rate), more = r.extraRate != null ? Math.max(0, r.stops - r.extraAfter) : 0;
+    byRate.set(rate, (byRate.get(rate) || 0) + 1);
+    if (more) byExtra.set(r.extraRate, (byExtra.get(r.extraRate) || 0) + more);
+  });
+  const text = [...[...byRate].map(([rate, n]) => `${n} × ${money(rate)}`), ...[...byStop].map(([rate, n]) => `${n} stops × ${perStopText(rate)}`), ...[...byExtra].map(([rate, n]) => `${n} extra stops × ${perStopText(rate)}`)].join(" + ")
     + extras.map((r) => ` ${KINDS[r.type].sign < 0 ? "−" : "+"} ${money(cents(r.amount))} ${KINDS[r.type].label.toLowerCase()}`).join("");
   return text.trim();
 }
@@ -98,7 +132,7 @@ export function personWeek(sheet, payroll, driverId, start) {
 // Turns the open rows into the same kind of pay run the Pay Runs tab uses, plus its expense.
 // The id comes from the driver and first unpaid day, so two people tapping "Mark paid" at the
 // same moment make one pay run, not two.
-export function makePayRun({ driverId, name, payRate, open, start, today, payroll }) {
+export function makePayRun({ driverId, name, payType = "per_day", payRate, open, start, today, payroll }) {
   const t = totals(open);
   const base = `sheet-${driverId}-${open[0].date}`;
   let id = base;
@@ -112,7 +146,7 @@ export function makePayRun({ driverId, name, payRate, open, start, today, payrol
   const run = {
     id, driverId, driverName: name, periodStart: start, periodEnd: end,
     gross: t.send / 100, breakdown: describe(open), notes, date: today,
-    payType: "per_day", payRate, status: "paid", paidDate: today,
+    payType, payRate, status: "paid", paidDate: today,
     advances: t.extras.filter((r) => r.type === "advance").reduce((sum, r) => sum + cents(r.amount), 0) / 100,
   };
   const expense = t.send > 0 && {

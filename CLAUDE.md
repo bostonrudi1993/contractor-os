@@ -105,12 +105,17 @@ const SEGMENTS = { otr, fedex, amazon, lastmile, usps }
 
 Every segment object has a `features` map (e.g., `loadAnalysis`, `routeProfit`, `brokerScorecard`) that gates which screens appear. A single Clerk organization picks one segment via Settings.
 
-### Simple pages (last-mile only)
+### Simple pages (last-mile and FedEx)
 
-The `lastmile` segment (Lowe's/Home Depot) gets its own menu: Today, People, Trucks, Money, More, plus one Add button. They live in `src/components/simple/`. `App.jsx` picks them with `const simple = segment === "lastmile"`; every other segment keeps `Nav` and `TopBar`. Older screens still open from More. `SIMPLE_PAGES` maps each new page to the older screen whose role and plan rules it follows.
+The `lastmile` (Lowe's/Home Depot) and `fedex` segments get their own menu: Today, People, Trucks, Money, More, plus one Add button. They live in `src/components/simple/`. `App.jsx` picks them with the `simple` flag; every other segment keeps `Nav` and `TopBar`. Older screens still open from More. `SIMPLE_PAGES` maps each new page to the older screen whose role and plan rules it follows.
 
 - `src/crew.js` holds the rules. A crew is one `cos_dispatches` row per person per day (`crew-<date>-<driverId>`). Marking a truck Done adds that day to the pay sheet for people paid by the day. Undoing it removes only unpaid days it added itself.
 - `simple.css` is the one exception to inline styles. Every rule is scoped under an `sx` class so it can't affect other screens.
+- FedEx has routes instead of crews. `FedexPages.jsx` has its Today, Week and pay check pages, and `src/routeDay.js` their rules. The pay check multiplies the owner's own contract rates (`settings.fedexRates`) by the week's routes, stops, packages and miles, and compares that with the deposit. A week with a deposit keeps the rates it had (`cos_settlement_log`, id `week-<start>`).
+
+### Crew pay
+
+`planOf(driver, byStops)` in `src/paySheet.js` says how someone is paid: by the day, by the stop, or a day rate plus extra for each stop over a number. The last two are hidden for `lastmile` (`paysByStop`). Pay sheet day rows keep the rate they were worked out with, so changing a person's rate never changes a past day.
 
 ### Data layer
 

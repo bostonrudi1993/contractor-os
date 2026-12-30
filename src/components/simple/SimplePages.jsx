@@ -4,16 +4,18 @@ import { isoDate, parseDay, daysUntil } from "../../dates.js";
 import { isLinkedExpense } from "../../money.js";
 import { filingStatus } from "../../filings.js";
 import { merge } from "../../merge.js";
-import { addDays, cents, leftOn, money as fromCents } from "../../paySheet.js";
+import { addDays, cents, leftOn, money as fromCents, paysByStop, planOf, planText } from "../../paySheet.js";
 import { runOf, setCrew, setRun, lastCrewDay, copyCrews, syncPayDays, truckMiles, nextService, renameIn, papersOf, setPapers } from "../../crew.js";
 import { Icon, Text, Num, Choice, Sheet } from "./ui.jsx";
+import fedexPages from "./FedexPages.jsx";
 
-// The Lowe's / Home Depot version of the app: five pages and one Add button, made for a phone.
+// The simple version of the app: five pages and one Add button, made for a phone.
+// Used by Lowe's / Home Depot and FedEx Ground contractors. What only FedEx has is in FedexPages.jsx.
 // It reads and writes the same data as the older pages, so nothing has to be typed in twice.
 // The older pages are still there, under More.
 
 // Each page and the older page it belongs with. The plan and role rules are written for the older names.
-export const SIMPLE_PAGES = { dashboard: "dashboard", people: "drivers", trucks: "fleet", money: "finance", damages: "claims", more: "dashboard" };
+export const SIMPLE_PAGES = { dashboard: "dashboard", people: "drivers", trucks: "fleet", money: "finance", damages: "claims", check: "settlement", more: "dashboard" };
 const TABS = [["dashboard", "Today", "today"], ["people", "People", "people"], ["trucks", "Trucks", "trucks"], ["money", "Money", "money"], ["more", "More", "more"]];
 const MORE = [
   ["Work", [["damages", "Damages", "Broken items, photos and who pays"], ["dispatch", "Run history", "Past runs and the delivery checklist"], ["routes", "Routes", "Pay, stops and profit for each route"], ["stopprofit", "Profit per day", "What a day of stops earned"], ["contracts", "Contracts", "Renewal dates and terms"], ["contacts", "Phone book", "Stores, shops, insurance"]]],
@@ -21,7 +23,12 @@ const MORE = [
   ["Paperwork", [["compliance", "Deadlines", "Government filings and all due dates"], ["documents", "Files", "Every document you have uploaded"], ["drivers", "Hiring and safety", "Hiring checklist, hours and incidents"], ["fleet", "Truck logs", "Service, tires, fuel and miles"], ["reports", "Reports", "Printable reports and alerts"], ["lender", "Loan report", "What a bank asks for"]]],
   ["Company", [["settings", "Settings", "Company details and your plan"], ["users", "Logins", "Who can sign in"], ["data", "Backup", "Download or restore your data"], ["fmcsa", "Safety record lookup", "Look up a USDOT number"]]],
 ];
-export const SIMPLE_NAMES = Object.fromEntries(MORE.flatMap(([, l]) => l.map(([id, name]) => [id, name])));
+// FedEx Ground has no Damages page. It has the pay check, and its routes also hold missing packages.
+const MORE_FEDEX = MORE.map(([title, list]) => [title, title === "Work" ? [
+  ["check", "FedEx pay check", "What FedEx should pay against what it paid"], ["driverschedule", "Planned shifts", "Shifts your drivers can see"],
+  ...list.filter(([id]) => id !== "damages").map((x) => (x[0] === "routes" ? ["routes", "Routes", "Profit, trip sheets and missing packages"] : x[0] === "dispatch" ? ["dispatch", "Run history", "Past runs"] : x[0] === "contacts" ? ["contacts", "Phone book", "Terminal, shops, insurance"] : x)),
+] : list]);
+export const SIMPLE_NAMES = Object.fromEntries([...MORE, ...MORE_FEDEX].flatMap(([, l]) => l.map(([id, name]) => [id, name])));
 
 const TRUCK_PAPERS = [["insuranceExpiry", "Insurance"], ["registration", "Registration"], ["dotInspection", "Inspection"], ["ifta", "Fuel tax (IFTA)"], ["irp", "Plates (IRP)"]];
 const PERSON_PAPERS = [["cdlExpiry", "License"], ["medCardExpiry", "Medical card"], ["mvrDue", "Driving record check"], ["drugTest", "Drug test"], ["annualReview", "Yearly review"]];
@@ -61,6 +68,9 @@ const shrink = (file) => new Promise((ok, no) => {
 
 export default function SimplePages(p) {
   const { screen, subScreen, go, locked, children, compliance, drivers, maintenance, fuelLog, odometer, expenses, revenue, dispatches, paySheet, payroll, damageClaims, invoices, contracts, filings, documents, settings, isOwner, currentTier } = p;
+  const fx = p.segment === "fedex";
+  const byStops = paysByStop(p.segment);
+  const hasDamages = !fx && !locked("damages");
   const today = isoDate();
   const [picked, setPicked] = useState(null); // a day chosen with the arrows. Empty means today, also after midnight.
   const [range, setRange] = useState(30);
@@ -96,14 +106,26 @@ export default function SimplePages(p) {
     else setToast(null);
   };
 
-  // Change who is on which truck, and keep the pay sheet in step with trucks marked Done.
-  const changeRuns = (fn, text) => {
+  // Change who is on which truck or route, and keep the pay sheet in step with runs marked Done.
+  // only: which people's pay may change. also: other changes to save with it.
+  const changeRuns = (fn, text, { only = () => true, also } = {}) => {
     const after = fn(dispatches);
     const ids = new Set([...dispatches, ...after].filter((r) => r.date === D).map((r) => String(r.driverId)));
-    const crew = drivers.filter((d) => ids.has(String(d.id)));
-    const sync = (sheet) => syncPayDays(sheet, payroll, after, D, crew);
+    const crew = drivers.filter((d) => ids.has(String(d.id)) && only(d));
+    const sync = (sheet) => syncPayDays(sheet, payroll, after, D, crew, fx, byStops);
     const added = sync(paySheet).length - paySheet.length;
-    change({ dispatches: fn, paySheet: sync }, typeof text === "function" ? text(added) : text);
+    change({ dispatches: fn, paySheet: sync, ...also }, typeof text === "function" ? text(added) : text);
+  };
+  const paidOnStops = (d) => !!d && planOf(d, byStops).kind !== "day";
+  // What to say when a truck or route is marked Done, or taken back.
+  const doneText = (name, rows, status) => (added) => {
+    if (status !== "completed") return added < 0 ? "Taken back off the pay sheet" : "";
+    const who = rows.map((r) => ({ r, d: person(r.driverId) })).filter((x) => x.d);
+    const unset = who.filter(({ d }) => !(d.payType === "per_day" || (byStops && d.payType === "per_stop")) || !(amount(d.payRate) > 0)).map(({ d }) => d.name);
+    if (unset.length) return fx ? `${name} is done. ${names(unset)} has no pay by the day or stop set, so nothing was added to the pay sheet.` : `${name} is done. ${names(unset)} has no daily pay set, so no pay day was added.`;
+    const empty = who.filter(({ r, d }) => d.payType === "per_stop" && !(parseInt(r.stops) > 0)).map(({ d }) => d.name);
+    if (empty.length) return `${name} is done. Add the stops, so the pay for ${names(empty)} goes on the pay sheet.`;
+    return added > 0 ? `${name} is done. The day is on the pay sheet.` : `${name} is done. The pay sheet already had this day.`;
   };
 
   const owesOf = (id) => paySheet.filter((r) => r.type === "debt" && eq(r.driverId, id)).map((debt) => ({ debt, left: leftOn(paySheet, debt) })).filter((x) => x.left > 0);
@@ -170,9 +192,26 @@ export default function SimplePages(p) {
     });
     if (!locked("contracts")) contracts.filter((c) => c.status !== "expired").forEach((c) => add(`${c.name}, contract`, c.renewalDate, ["contracts"]));
     filings.filter((f) => filingStatus(f) === "Overdue").forEach((f) => list.push({ n: -1, label: f.name, text: "Overdue", tone: "bad", to: ["compliance"] }));
+    if (fx) list.push(...fedex.attention());
     const n = damageClaims.filter(isOpen).length;
-    if (n && !locked("damages")) list.push({ n: 20, label: `${n} open ${n === 1 ? "damage" : "damages"}`, text: "Not settled", tone: "warn", to: ["damages"] });
+    if (n && hasDamages) list.push({ n: 20, label: `${n} open ${n === 1 ? "damage" : "damages"}`, text: "Not settled", tone: "warn", to: ["damages"] });
     return list.sort((a, b) => a.n - b.n);
+  };
+
+  const dayBar = () => (
+    <div className="day">
+      <button aria-label="Day before" onClick={() => setPicked(addDays(D, -1))}>‹</button><h1>{near(D)}</h1>
+      <button aria-label="Day after" onClick={() => setPicked(addDays(D, 1))}>›</button>
+    </div>
+  );
+  const Attention = () => {
+    const list = attention();
+    return (
+      <section className="stack">
+        <h2>{list.length ? "Needs attention" : "Nothing needs attention"}</h2>
+        {list.length > 0 && <ul className="li">{list.map((x) => <li key={x.label + x.text}><button onClick={() => go(...x.to)}><span>{x.label}</span><span className={`r ${x.tone}`}>{x.text}</span></button></li>)}</ul>}
+      </section>
+    );
   };
 
   const Today = () => {
@@ -184,19 +223,10 @@ export default function SimplePages(p) {
     const loose = dispatches.filter((d) => d.date === D && d.status !== "cancelled" && !names_.includes(d.vehicleName));
     const from = !out.length && lastCrewDay(dispatches, D, names_);
     const later = daysUntil(D) > 0;
-    const list = attention();
-    const setStatus = (t, rows, status) => changeRuns((x) => setRun(x, D, t.name, { status }), (added) => {
-      if (status !== "completed") return added < 0 ? "Taken back off the pay sheet" : "";
-      const skipped = rows.map((r) => person(r.driverId)).filter((d) => d && (d.payType !== "per_day" || !(amount(d.payRate) > 0)));
-      if (skipped.length) return `${t.name} is done. ${names(skipped.map((d) => d.name))} has no daily pay set, so no pay day was added.`;
-      return added > 0 ? `${t.name} is done. The day is on the pay sheet.` : `${t.name} is done. The pay sheet already had this day.`;
-    });
+    const setStatus = (t, rows, status) => changeRuns((x) => setRun(x, D, t.name, { status }), doneText(t.name, rows, status));
     return (
       <>
-        <div className="day">
-          <button aria-label="Day before" onClick={() => setPicked(addDays(D, -1))}>‹</button><h1>{near(D)}</h1>
-          <button aria-label="Day after" onClick={() => setPicked(addDays(D, 1))}>›</button>
-        </div>
+        {dayBar()}
         <div className="two">
           <section className="stack">
             {locked("dispatch") ? <Locked what="Daily crews" id="dispatch" /> : !trucks.length || !working.length ? (
@@ -220,10 +250,7 @@ export default function SimplePages(p) {
               {trucks.length > 0 && working.length > 0 && <p className="dim">When a truck is marked done, its crew gets that day on the weekly pay sheet.</p>}
             </>}
           </section>
-          <section className="stack">
-            <h2>{list.length ? "Needs attention" : "Nothing needs attention"}</h2>
-            {list.length > 0 && <ul className="li">{list.map((x) => <li key={x.label + x.text}><button onClick={() => go(...x.to)}><span>{x.label}</span><span className={`r ${x.tone}`}>{x.text}</span></button></li>)}</ul>}
-          </section>
+          {Attention()}
         </div>
       </>
     );
@@ -231,15 +258,16 @@ export default function SimplePages(p) {
   const Locked = ({ what, id }) => <div className="card"><strong>{what} are part of the Fleet plan</strong><button onClick={() => p.onLocked(id)}>See the plans</button></div>;
 
   // ── People ──
-  const payText = (d) => (d.payType === "per_day" ? (amount(d.payRate) > 0 ? `${$(d.payRate)} a day` : "No daily pay yet") : `Paid ${{ per_mile: "by the mile", per_stop: "by the stop", percentage: "a share", hourly: "by the hour", salary: "a salary" }[d.payType] || "another way"}`);
+  const payText = (d) => (d.payType === "per_day" ? (amount(d.payRate) > 0 ? planText(planOf(d, byStops)) : "No daily pay yet") : byStops && d.payType === "per_stop" && amount(d.payRate) > 0 ? planText(planOf(d, true)) : `Paid ${{ per_mile: "by the mile", per_stop: "by the stop", percentage: "a share", hourly: "by the hour", salary: "a salary" }[d.payType] || "another way"}`);
   const People = () => {
     const here = drivers.filter((d) => d.status !== "terminated"), gone = drivers.filter((d) => d.status === "terminated");
     const loose = compliance.drivers.filter((c) => !drivers.some((d) => papersOf(d, compliance.drivers) === c));
     return (
       <>
         <div className="row"><h1>People</h1><button onClick={() => setOpen({ form: "person" })}>Add a person</button></div>
+        {fx && here.length > 0 && <div className="seg" style={{ maxWidth: 320 }}>{[[null, "List"], ["week", "Week"]].map(([id, text]) => <button key={text} aria-pressed={(subScreen === "week" ? "week" : null) === id} onClick={() => go("people", id)}>{text}</button>)}</div>}
         {!here.length && <p className="dim">Nobody yet. Add the people who drive and help on your trucks.</p>}
-        <div className="grid">{here.map((d) => {
+        {fx && subScreen === "week" ? fedex.Week() : <><div className="grid">{here.map((d) => {
           const owes = owesOf(d.id).reduce((s, x) => s + x.left, 0);
           return (
             <button key={d.id} className="card" onClick={() => go("people", String(d.id))}>
@@ -251,12 +279,12 @@ export default function SimplePages(p) {
           );
         })}</div>
         {loose.length > 0 && <><h2>Only in Deadlines</h2><p className="dim">These names have license dates but are not on your people list.</p><ul className="li">{loose.map((c) => <li key={c.id}><button onClick={() => setOpen({ form: "person", name: c.name })}><span>{c.name}</span><span className="r">Add</span></button></li>)}</ul></>}
-        {gone.length > 0 && <details><summary>No longer working here ({gone.length})</summary><ul className="li">{gone.map((d) => <li key={d.id}><button onClick={() => go("people", String(d.id))}><span>{d.name}</span></button></li>)}</ul></details>}
+        {gone.length > 0 && <details><summary>No longer working here ({gone.length})</summary><ul className="li">{gone.map((d) => <li key={d.id}><button onClick={() => go("people", String(d.id))}><span>{d.name}</span></button></li>)}</ul></details>}</>}
       </>
     );
   };
   const Person = ({ d }) => {
-    const week = Array.from({ length: 7 }, (_, i) => addDays(today, -i)).map((day) => [day, dispatches.filter((r) => r.date === day && r.status !== "cancelled" && eq(r.driverId, d.id)).map((r) => r.vehicleName || r.routeName || "Run")]);
+    const week = Array.from({ length: 7 }, (_, i) => addDays(today, -i)).map((day) => [day, dispatches.filter((r) => r.date === day && r.status !== "cancelled" && eq(r.driverId, d.id)).map((r) => (fx && r.routeName) || r.vehicleName || r.routeName || "Run")]);
     const worked = (day) => paySheet.some((r) => r.type === "day" && r.date === day && eq(r.driverId, d.id));
     const owes = owesOf(d.id), claims = damageClaims.filter((c) => crewIds(c).includes(String(d.id)));
     const tel = (d.phone || "").replace(/[^\d+]/g, "");
@@ -340,6 +368,7 @@ export default function SimplePages(p) {
         <div className="two">
           <section className="stack">
             <div className="card"><p className="dim">{net < 0 ? "Short" : "Left over"} in the last {range === 365 ? "year" : `${range} days`}</p><div className={`num huge ${net < 0 ? "bad" : ""}`}>{$(net)}</div><p>{$(came)} came in, {$(went)} went out</p></div>
+            {fx && fedex.MoneyCard()}
             {went > 0 && <div className="card"><h2>Where it went</h2><div className="bars">{cats.flatMap(([k, n]) => [<span key={k}>{k}</span>, <div key={k + 1} className="meter"><i style={{ width: `${(n / went) * 100}%` }} /></div>, <span key={k + 2}>{$(n)}</span>])}</div></div>}
             {!locked("payroll") && <button onClick={() => go("payroll")}>Open the weekly pay sheet</button>}
             {waiting.length > 0 && !locked("invoices") && <button onClick={() => go("invoices")}>{waiting.length} unpaid {waiting.length === 1 ? "invoice" : "invoices"}, {$(add(waiting))}</button>}
@@ -371,7 +400,7 @@ export default function SimplePages(p) {
   const More = () => (
     <>
       <h1>More</h1>
-      <div className="grid">{MORE.map(([title, list]) => (
+      <div className="grid">{(fx ? MORE_FEDEX : MORE).map(([title, list]) => (
         <section className="stack" key={title}><h2>{title}</h2><ul className="li">{list.filter(([id]) => !p.hidden(id)).map(([id, name, text]) => (
           <li key={id}><button className="chev" onClick={() => (locked(id) ? p.onLocked(id) : go(id))}><span style={{ flex: 1 }}><strong>{name}</strong><span className="dim">{locked(id) ? "Not in your plan yet" : text}</span></span></button></li>
         ))}</ul></section>
@@ -390,8 +419,10 @@ export default function SimplePages(p) {
     // Miles typed with fuel or a repair only move the truck forward. "Update miles" can also correct a mistake.
     const bump = (name, n) => (c) => ({ ...c, trucks: c.trucks.map((t) => (t.name === name && n > (truckMiles(t, logs) ?? -1) ? { ...t, miles: n } : t)) });
 
+    const special = fx && fedex.form();
+    if (special) return special;
     if (o.form === "add") return (
-      <Sheet title="What do you want to add?" onClose={close}><div className="pick">{[["fuel", "Fuel", "fuel"], ["repair", "Repair", "repair"], ["damage", "Damage", "damage", "damages"], ["advance", "Advance", "advance", "payroll"], ["in", "Money in", "in"], ["out", "Other cost", "out"]].filter(([, , , page]) => !page || !locked(page)).map(([form, text, icon]) => <button key={form} type="button" onClick={() => setOpen({ form })}><Icon name={icon} />{text}</button>)}</div></Sheet>
+      <Sheet title="What do you want to add?" onClose={close}><div className="pick">{[...(fx ? [["route", "Route", "route", "dispatch"]] : []), ["fuel", "Fuel", "fuel"], ["repair", "Repair", "repair"], ["damage", "Damage", "damage", "damages"], ["advance", "Advance", "advance", "payroll"], ["in", "Money in", "in"], ["out", "Other cost", "out"]].filter(([form, , , page]) => (form === "damage" ? hasDamages : !page || !locked(page))).map(([form, text, icon]) => <button key={form} type="button" onClick={() => setOpen({ form })}><Icon name={icon} />{text}</button>)}</div></Sheet>
     );
     if (o.form === "crew") {
       const t = truckBy(o.id); if (!t) return missing;
@@ -404,7 +435,7 @@ export default function SimplePages(p) {
     }
     if (o.form === "stops") {
       const t = truckBy(o.id); if (!t) return missing;
-      return <Sheet title={`Stops for ${t.name}`} onClose={close} onSave={(f) => { const n = f.num("stops"); if (n == null || !(n >= 0) || n % 1) return "Enter a whole number, such as 12."; change({ dispatches: (x) => setRun(x, D, t.name, { stops: n }) }); }}><Text name="stops" label="How many stops" inputMode="numeric" value={o.stops || ""} /></Sheet>;
+      return <Sheet title={`Stops for ${t.name}`} onClose={close} onSave={(f) => { const n = f.num("stops"); if (n == null || !(n >= 0) || n % 1) return "Enter a whole number, such as 12."; changeRuns((x) => setRun(x, D, t.name, { stops: n }), "", { only: paidOnStops }); }}><Text name="stops" label="How many stops" inputMode="numeric" value={o.stops || ""} /></Sheet>;
     }
     if (o.form === "fuel" || o.form === "repair") {
       const fuel = o.form === "fuel", log = fuel ? "fuelLog" : "maintenance", src = fuel ? "fuel_log" : "maintenance_log", costKey = fuel ? "totalCost" : "cost";
@@ -494,25 +525,15 @@ export default function SimplePages(p) {
     }, "Miles saved")} /> : missing; }
     if (o.form === "person") {
       const d = o.id != null ? person(o.id) : null; if (o.id != null && !d) return missing;
-      const daily = !d || d.payType === "per_day";
-      return <Sheet title={d ? "Edit person" : "Add a person"} onClose={close} onSave={(f) => {
-        const name = f.get("name"), n = f.num("rate"), byDay = daily || f.get("daily") === "1";
-        if (!name) return "Enter a name.";
-        if (drivers.some((x) => !eq(x.id, d?.id) && x.name.trim().toLowerCase() === name.toLowerCase())) return "Someone already has this name. Add a last name or an initial.";
-        if (byDay && !(n > 0)) return "Enter the pay for a day, such as 180.";
-        const own = { name, job: f.get("job"), phone: f.get("phone"), ...(byDay && { payType: "per_day", payRate: String(n) }) };
-        if (d) change({ drivers: (x) => x.map((y) => (y.id === d.id ? { ...y, ...own } : y)), ...(papersOf(d, compliance.drivers) && { compliance: (c) => setPapers(c, { ...d, name }, {}) }) }, "Saved");
-        else change({ drivers: (x) => [...x, { id: newId(), route: "", ytdPay: "", hireDate: "", status: "active", incidents: [], scores: [], ...own }].filter((y, i, all) => all.findIndex((z) => z.name === y.name && z.id === y.id) === i) }, `${name} added`);
+      return <PersonForm byStops={byStops} d={d} name={o.name} payText={payText} onClose={close} onSave={(own) => {
+        if (drivers.some((x) => !eq(x.id, d?.id) && x.name.trim().toLowerCase() === own.name.toLowerCase())) return "Someone already has this name. Add a last name or an initial.";
+        if (d) change({ drivers: (x) => x.map((y) => (y.id === d.id ? { ...y, ...own } : y)), ...(papersOf(d, compliance.drivers) && { compliance: (c) => setPapers(c, { ...d, name: own.name }, {}) }) }, "Saved");
+        else change({ drivers: (x) => [...x, { id: newId(), route: "", ytdPay: "", hireDate: "", status: "active", incidents: [], scores: [], ...own }].filter((y, i, all) => all.findIndex((z) => z.name === y.name && z.id === y.id) === i) }, `${own.name} added`);
       }}>
-        <Text name="name" label="Name" maxLength={60} value={d?.name || o.name} />
-        <Choice name="job" label="Job" value={[d && isHelper(d) ? "Helper" : "Driver"]} options={[["Driver", "Driver"], ["Helper", "Helper"]]} />
-        {!daily && <Choice name="daily" label={`${payText(d)} now. Change it?`} value={["0"]} options={[["0", "Keep it"], ["1", "Pay by the day"]]} />}
-        <Num name="rate" label={daily ? "Pay for a day" : "Pay for a day, if you change it"} value={daily ? d?.payRate : ""} />
-        <Text name="phone" label="Phone" type="tel" value={d?.phone} />
         {d && (d.status === "active"
           ? <Remove onClick={() => change({ drivers: (x) => x.map((y) => (y.id === d.id ? { ...y, status: "terminated" } : y)) }, `${d.name} is off the list. Past pay is kept.`)}>No longer works here</Remove>
           : <Remove onClick={() => change({ drivers: (x) => x.map((y) => (y.id === d.id ? { ...y, status: "active" } : y)) }, `${d.name} is back on the list`)}>Put back to work</Remove>)}
-      </Sheet>;
+      </PersonForm>;
     }
     if (o.form === "truck") {
       const t = o.id != null ? truckBy(o.id) : null; if (o.id != null && !t) return missing;
@@ -599,10 +620,12 @@ export default function SimplePages(p) {
     return null;
   };
 
+  const fedex = fx && fedexPages({ p, D, today, drivers, working, trucks, eq, names, near, fmt, go, locked, open, setOpen, close, say, change, changeRuns, doneText, newId, dayBar, Attention, Locked, addTruck, paidOnStops });
   const page = SIMPLE_PAGES[screen];
-  const tab = screen === "damages" || !page ? "more" : screen;
+  const tab = screen === "check" ? "money" : screen === "damages" || !page ? "more" : screen;
   const body = () => {
-    if (screen === "dashboard") return Today();
+    if (screen === "dashboard") return fx ? fedex.Today() : Today();
+    if (screen === "check") return fx ? fedex.Check() : Money();
     if (screen === "people") { const d = subScreen && person(subScreen); return d ? Person({ d }) : People(); }
     if (screen === "trucks") { const t = subScreen && trucks.find((x) => eq(x.id, subScreen)); return t ? Truck({ t }) : Trucks(); }
     if (screen === "money") return Money();
@@ -612,7 +635,7 @@ export default function SimplePages(p) {
   // Pages and panels are called as functions, not used as components: they are re-created on every
   // render, and as components React would rebuild them (and drop what was typed) each time.
   return (
-    <div className="sx-shell">
+    <div className={`sx-shell ${fx ? "sx-fedex" : ""}`}>
       {page && !locked(screen) ? <main className="sx sx-page">{body()}</main> : (
         <>
           <div className="sx"><div className="sx-back"><button onClick={() => go("more")}>‹ More</button><strong>{SIMPLE_NAMES[screen] || ""}</strong></div></div>
@@ -629,6 +652,35 @@ export default function SimplePages(p) {
         {open && Forms()}
       </div>
     </div>
+  );
+}
+
+function PersonForm({ byStops, d, name, payText, onSave, onClose, children }) {
+  const known = !d || d.payType === "per_day" || (byStops && d.payType === "per_stop");
+  const plan = known && d ? planOf(d, byStops) : { kind: "day" };
+  const was = d && !known ? "keep" : plan.kind;
+  const [pay, setPay] = useState(was);
+  return (
+    <Sheet title={d ? "Edit person" : "Add a person"} onClose={onClose} onSave={(f) => {
+      const own = { name: f.get("name"), job: f.get("job"), phone: f.get("phone") };
+      if (!own.name) return "Enter a name.";
+      if (pay === "keep") return onSave(own);
+      const n = pay === "stop" ? f.rate("rate") : f.num("rate");
+      if (!(n > 0)) return pay === "stop" ? "Enter the pay for each stop, such as 1.75." : "Enter the pay for a day, such as 180.";
+      const extra = f.rate("extra"), after = f.num("after") ?? 0;
+      if (pay === "extra" && !(extra > 0)) return "Enter the pay for each extra stop, such as 1.";
+      if (pay === "extra" && !(after >= 0 && after % 1 === 0)) return "Enter how many stops the day rate covers, such as 100.";
+      const more = pay === "extra" ? { bonusRate: extra, bonusAfter: after } : plan.kind === "extra" ? { bonusRate: "", bonusAfter: "" } : {};
+      return onSave({ ...own, payType: pay === "stop" ? "per_stop" : "per_day", payRate: String(n), ...more });
+    }}>
+      <Text name="name" label="Name" maxLength={60} value={d?.name || name} />
+      <Choice name="job" label="Job" value={[d && isHelper(d) ? "Helper" : "Driver"]} options={[["Driver", "Driver"], ["Helper", "Helper"]]} />
+      {(byStops || !known) && <Choice name="pay" label="Paid" value={[was]} onPick={setPay} options={[...(known ? [] : [["keep", payText(d)]]), ["day", "By the day"], ...(byStops ? [["stop", "By the stop"], ["extra", "Day plus extra stops"]] : [])]} />}
+      {pay !== "keep" && <Num key={pay} name="rate" label={pay === "stop" ? "Pay for each stop" : "Pay for a day"} value={d && (pay === was || (pay !== "stop" && was !== "stop" && was !== "keep")) ? d.payRate : ""} />}
+      {pay === "extra" && <div className="acts"><Num name="after" label="Stops the day covers" value={plan.after ?? ""} /><Num name="extra" label="Each stop after" value={plan.extra ?? ""} /></div>}
+      <Text name="phone" label="Phone" type="tel" value={d?.phone} />
+      {children}
+    </Sheet>
   );
 }
 

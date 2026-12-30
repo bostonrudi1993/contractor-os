@@ -1,3 +1,4 @@
+import { paysByStop } from "../../paySheet.js";
 import { isoDate, daysSince } from "../../dates.js";
 // Drivers screen
 export default function Drivers(p) {
@@ -99,7 +100,7 @@ export default function Drivers(p) {
                       ))}
                       <div><label style={S.label}>Pay Type</label>
                         <select value={driverForm.payType} onChange={e=>setDriverForm(p=>({...p,payType:e.target.value}))} style={S.input}>
-                          <option value="per_mile">Per Mile</option><option value="per_stop">Per Stop</option><option value="per_day">Per Day</option><option value="percentage">% of Route</option><option value="hourly">Hourly</option><option value="salary">Salary</option>
+                          <option value="per_mile">Per Mile</option>{(paysByStop(segment)||driverForm.payType==="per_stop")&&<option value="per_stop">Per Stop</option>}<option value="per_day">Per Day</option><option value="percentage">% of Route</option><option value="hourly">Hourly</option><option value="salary">Salary</option>
                         </select>
                       </div>
                       <div><label style={S.label}>Pay Rate</label><input value={driverForm.payRate} onChange={e=>setDriverForm(p=>({...p,payRate:e.target.value}))} placeholder="0.00" style={S.input}/></div>

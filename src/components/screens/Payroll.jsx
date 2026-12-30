@@ -1,6 +1,7 @@
 import { isoDate } from "../../dates.js";
 import { isLinkedExpense, thisYear } from "../../money.js";
 import { useState } from "react";
+import { paysByStop } from "../../paySheet.js";
 import PaySheet from "./PaySheet.jsx";
 // Payroll screen
 export default function Payroll(p) {
@@ -86,7 +87,7 @@ export default function Payroll(p) {
   } = p;
   const [year, setYear] = useState(thisYear());
   // Delivery contractors usually pay by the day, so they start on the pay sheet.
-  const payrollSub = chosenTab || (segment==="lastmile" ? "sheet" : "runs");
+  const payrollSub = chosenTab || (segment==="lastmile"||segment==="fedex" ? "sheet" : "runs");
   return (()=>{
         const calcRunPay=(driver,form)=>{const rate=parseFloat(driver.payRate||0);let gross=0,breakdown="";switch(driver.payType){case"per_mile":gross=rate*parseFloat(form.miles||0);breakdown=`${form.miles} mi × $${rate}/mi`;break;case"hourly":gross=rate*parseFloat(form.hours||0);breakdown=`${form.hours} hrs × $${rate}/hr`;break;case"percentage":gross=(rate/100)*parseFloat(form.loadRevenue||0);breakdown=`${rate}% of $${form.loadRevenue}`;break;case"salary":gross=rate/52;breakdown=`$${rate}/yr ÷ 52 weeks`;break;case"per_stop":gross=rate*parseFloat(form.stops||0);breakdown=`${form.stops} stops × $${rate}/stop`;break;case"per_day":gross=rate*parseFloat(form.days||0);breakdown=`${form.days} days × $${rate}/day`;break;default:gross=parseFloat(form.manualAmount||0);breakdown="Manual entry";}if(String(form.manualAmount??"").trim()!==""){gross=parseFloat(form.manualAmount)||0;breakdown="Manual amount";}return{gross:parseFloat(gross.toFixed(2)),breakdown};};
         const totalUnpaid=payroll.filter(r=>r.status==="unpaid").reduce((s,r)=>s+r.gross,0);
@@ -107,7 +108,7 @@ export default function Payroll(p) {
         return(
         <div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden"}}>
           <SubNav tabs={[["sheet","Pay Sheet"],["runs","Pay Runs"],["summary","Driver Summary"],["ytd","Yearly Report"]]} active={payrollSub} onSelect={setPayrollSub}/>
-          {payrollSub==="sheet"&&<PaySheet accent={accent} drivers={drivers} setDrivers={setDrivers} payroll={payroll} setPayroll={setPayroll} setExpenses={setExpenses} paySheet={p.paySheet} setPaySheet={p.setPaySheet} settings={settings} setSettings={setSettings}/>}
+          {payrollSub==="sheet"&&<PaySheet accent={accent} byStops={paysByStop(segment)} drivers={drivers} setDrivers={setDrivers} payroll={payroll} setPayroll={setPayroll} setExpenses={setExpenses} paySheet={p.paySheet} setPaySheet={p.setPaySheet} settings={settings} setSettings={setSettings}/>}
           {payrollSub!=="sheet"&&<div style={{flex:1,overflowY:"auto",padding:24}}>
             {payrollSub==="runs"&&(
               <div style={{maxWidth:860,margin:"0 auto",animation:"fadeUp 0.3s ease"}}>

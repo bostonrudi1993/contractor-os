@@ -1,3 +1,4 @@
+import { paysByStop } from "./paySheet.js";
 import { isoDate, daysUntil } from "./dates.js";
 import { useState, useEffect, useRef } from "react";
 import React from "react";
@@ -944,9 +945,9 @@ function ContractorOS() {
   },[dbLoaded]);
 
   const seg = segment ? SEGMENTS[segment] : null;
-  // Lowe's / Home Depot contractors get the simple pages. The other business types keep the older ones.
-  const simple = segment === "lastmile";
-  const accent = simple ? "#f59e0b" : seg?.color || "#f59e0b";
+  // Lowe's / Home Depot and FedEx Ground contractors get the simple pages. The other business types keep the older ones.
+  const simple = segment === "lastmile" || segment === "fedex";
+  const accent = segment === "lastmile" ? "#f59e0b" : segment === "fedex" ? "#a9a4ff" : seg?.color || "#f59e0b";
   const S = mkStyles(accent);
 
   // ── AI — throws on error so callers get the actual Anthropic error message ──
@@ -1167,7 +1168,7 @@ function ContractorOS() {
     compdriver: { title:"Edit Driver File", fields:[["name","Driver Name","text"],["cdlExpiry","CDL Expiry","date"],["medCardExpiry","Medical Card Expiry","date"],["mvrDue","MVR Pull Due","date"],["drugTest","Drug Test Due","date"],["annualReview","Annual Review Due","date"]] },
     route: { title:"Edit Route", fields:[["name","Route Name","text"],["stops","Number of Stops","text"],["miles","Miles per Run","text"],["rate","Flat Contracted Rate ($)","text"],["stopRate","Rate Per Stop ($)","text"],["ratePerMile","Rate Per Mile ($)","text"],["driverPay","Driver Pay ($)","text"],["otherCosts","Other Costs ($)","text"],["frequency","Frequency","text"],["notes","Notes","textarea"]] },
     contract: { title:"Edit Contract", fields:[["name","Contract Name","text"],["company","Company / Client","text"],["startDate","Start Date","date"],["renewalDate","Renewal / Expiry Date","date"],["value","Annual Value ($)","text"],["status","Status","select:active|up_for_renewal|in_negotiation|expired"],["notes","Notes / Performance Requirements","textarea"]] },
-    driver: { title:"Edit Driver", fields:[["name","Full Name","text"],["phone","Phone","text"],["hireDate","Hire Date","date"],["route","Assigned Route","text"],["payType","Pay Type","select:per_mile|per_stop|per_day|percentage|hourly|salary"],["payRate","Pay Rate","text"],["ytdPay","YTD Earnings ($)","text"],["status","Status","select:active|on_leave|terminated"]] },
+    driver: { title:"Edit Driver", fields:[["name","Full Name","text"],["phone","Phone","text"],["hireDate","Hire Date","date"],["route","Assigned Route","text"],["payType","Pay Type",`select:per_mile|${paysByStop(segment)||editForm?.payType==="per_stop"?"per_stop|":""}per_day|percentage|hourly|salary`],["payRate","Pay Rate","text"],["ytdPay","YTD Earnings ($)","text"],["status","Status","select:active|on_leave|terminated"]] },
     maintenance: { title:"Edit Service Record", fields:[["truckName","Vehicle","text"],["type","Service Type","text"],["date","Date","date"],["mileage","Mileage","text"],["cost","Cost ($)","text"],["nextDueMiles","Next Due (miles)","text"],["notes","Notes","text"]] },
     revenue: { title:"Edit Revenue Entry", fields:[["date","Date","date"],["description","Description","text"],["amount","Amount ($)","text"],["vehicle","Vehicle","text"]] },
     expense: { title:"Edit Expense", fields:[["date","Date","date"],["category","Category","select:fuel|maintenance|insurance|tires|repairs|driver_pay|tolls|permits|registration|ifta|ucr|eld|uniforms|equipment|phone|other"],["amount","Amount ($)","text"],["description","Description","text"],["vehicle","Vehicle","text"]] },
