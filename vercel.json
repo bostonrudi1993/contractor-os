@@ -2,6 +2,7 @@
   "routes": [
     { "src": "^/api/(.*)", "dest": "/api/$1" },
     { "src": "^/$", "dest": "/landing.html" },
+    { "src": "^/paysheet/?$", "dest": "/paysheet.html" },
     { "src": "^/app$", "dest": "/index.html" },
     { "src": "^/app/(.*)", "dest": "/index.html" },
     { "src": "^/assets/(.*)", "dest": "/assets/$1" },

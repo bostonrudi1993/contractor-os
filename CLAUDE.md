@@ -71,6 +71,7 @@ RESEND_FROM_EMAIL             # Sender address (Vercel functions only)
 src/
   App.jsx                    # Root auth gate + main app (~1500 lines)
   main.jsx                   # React + Clerk provider bootstrap
+  freePaySheet.js            # Free pay calculator at /paysheet (page: paysheet.html, no login, no server)
   supabase.js                # Cloud storage helper
   config/
     keys.js                  # Storage keys + localStorage helper
