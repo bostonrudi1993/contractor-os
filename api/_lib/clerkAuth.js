@@ -111,6 +111,18 @@ async function listMembers(orgId) {
   }
 }
 
+// Invites that nobody has accepted yet.
+async function listInvites(orgId) {
+  const invites = [];
+  for (let offset = 0; ; offset += 100) {
+    const page = await clerk.organizations.getOrganizationInvitationList({
+      organizationId: orgId, status: ["pending"], limit: 100, offset,
+    });
+    invites.push(...page.data);
+    if (page.data.length < 100) return invites;
+  }
+}
+
 const requireOrgAdmin = (req, orgId) => requireOrgMember(req, orgId, true);
 
 // The signed-in user's own email address, taken from Clerk (never from the request).
@@ -139,5 +151,5 @@ function sendError(res, err) {
 }
 
 module.exports = {
-  clerk, accessFor, listMembers, requireStaff, requireOrgMember, requireOrgAccess, requireOrgAdmin, requireUserEmail, requireAppOwner, sendError, httpError,
+  clerk, accessFor, listMembers, listInvites, requireStaff, requireOrgMember, requireOrgAccess, requireOrgAdmin, requireUserEmail, requireAppOwner, sendError, httpError,
 };

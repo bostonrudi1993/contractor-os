@@ -54,9 +54,9 @@ export default function Users({ S, accent, organization, drivers, authedFetch, s
             </div>
           ))}
           <ol style={{ margin: "12px 0 0", paddingLeft: 18, fontSize: 11, color: "#aaa", lineHeight: 1.8 }}>
-            <li>Click "Invite people" and enter their email.</li>
-            <li>Everyone you invite starts as a Driver with nothing to see.</li>
-            <li>Once they've joined, link them to their driver record below, or make them a Manager.</li>
+            <li>For a driver or helper, open their page in People, enter their email and choose "Invite to log in". Their login is connected to their record for you.</li>
+            <li>For a manager, click "Invite people" here and enter their email. Everyone invited here starts as a Driver with nothing to see.</li>
+            <li>Once the manager has joined, change them to Manager below.</li>
           </ol>
         </div>
 
