@@ -1,11 +1,14 @@
 import { daysUntil, parseDay } from "../../dates.js";
 import { addDays, cents, money as fromCents, perStopText } from "../../paySheet.js";
 import { RATES, SCORE_LIMITS, STANDBY, addRoutes, callOut, canWork, copyRoutes, dayRoutes, drives, expectedPay, fillUsual, freeOn, giveRoute, isOut, lastRouteDay, payWeek, readRoutes, runOn, scoreRow, scoreWorries, setRoute, weekWork, worksOn } from "../../routeDay.js";
+import { extrasIn, payMonth } from "../../tripDay.js";
+import tripPages from "./TripPages.jsx";
 import { Choice, Num, Sheet, Text } from "./ui.jsx";
 
 // What is different for FedEx Ground and Amazon: Today is a list of routes, People has a week view, and
 // there is a page that checks what FedEx or Amazon paid. FedEx routes stay the same every day. Amazon routes
-// are new each morning and leave in waves, and Amazon also has a scorecard. SimplePages.jsx does everything else and passes
+// are new each morning and leave in waves, and Amazon also has a scorecard. USPS uses the week view and the
+// pay check from here, by the month. Its trips are in TripPages.jsx. SimplePages.jsx does everything else and passes
 // its shared pieces in as x.
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -16,6 +19,7 @@ const s_ = (n, one, many = `${one}s`) => `${num(n)} ${n === 1 ? one : many}`;
 const KIND = {
   fedex: { who: "FedEx", paper: "FedEx agreement", rates: "fedexRates", startsOn: 6, van: "truck" },
   amazon: { who: "Amazon", paper: "Amazon contract", rates: "amazonRates", startsOn: 0, van: "van" },
+  usps: { who: "USPS", paper: "USPS contract", rates: "uspsRates", van: "truck" },
 };
 const clock = (t) => { const [h, m] = t.split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; };
 const low = (s) => s.replace(/^(Today|Tomorrow|Yesterday)$/, (m) => m.toLowerCase());
@@ -23,11 +27,20 @@ const low = (s) => s.replace(/^(Today|Tomorrow|Yesterday)$/, (m) => m.toLowerCas
 export default function routePages(x) {
   const { p, D, today, drivers, working, trucks, eq, names, near, fmt, go, locked, open, setOpen, close, say, change, changeRuns, doneText, newId, dayBar, Attention, Locked, addTruck, paidOnStops } = x;
   const { routes, dispatches, scheduleData, calloutLog, settlementLog, scorecardData, revenue, settings, setSettings } = p;
-  const az = p.segment === "amazon", { who: WHO, paper, van, ...kind } = KIND[p.segment];
+  const az = p.segment === "amazon", us = p.segment === "usps", { who: WHO, paper, van, ...kind } = KIND[p.segment];
   const put = az ? giveRoute : setRoute;
   const days = { scheduleData, calloutLog };
   const person = (id) => drivers.find((d) => eq(d.id, id));
   const rates = { startsOn: kind.startsOn, ...settings[kind.rates] };
+  // USPS pays by the month and by the trip. The others pay by the week and by the route.
+  const PER = us ? "month" : "week", UNIT = us ? "trip" : "route";
+  const rateList = us ? [["fixed", "Fixed amount each month"], ["day", "For each trip"], ["stop", "For each stop"], ["mile", "For each mile"]] : RATES;
+  const period = (back) => (us ? payMonth(today, back) : payWeek(today, rates.startsOn, back));
+  const idOf = (w) => (us ? `month-${w.start.slice(0, 7)}` : `week-${w.start}`);
+  const title = (w, back) => [`This ${PER}`, `Last ${PER}`][back] || (us ? fmt(w.start, { month: "long", year: "numeric" }) : `${fmt(w.start)} to ${fmt(w.end)}`);
+  const extras = (w) => (us ? extrasIn(dispatches, w).map((d) => ({ ...d, label: `${d.routeName}, ${fmt(d.date)}${d.paper ? "" : " (paper missing)"}` })) : []);
+  const labels = Object.fromEntries(rateList);
+  const trips = us && tripPages({ ...x, days, person, clock, low, s_ });
   const hasRates = RATES.some(([k]) => rates[k] > 0);
   const entryFor = (w) => settlementLog.find((e) => e.weekEnding >= w.start && e.weekEnding <= w.end);
 
@@ -86,17 +99,17 @@ export default function routePages(x) {
   };
 
   const attention = () => {
-    const w = payWeek(today, rates.startsOn, 1);
+    const w = period(1);
     const talk = az && !locked("score") ? scores(1).filter((s) => s.worries.length && !s.talk).length : 0;
-    const list = talk ? [{ n: 4, label: `${s_(talk, "person", "people")} to talk to`, text: "Scorecard", tone: "warn", to: ["score"] }] : [];
+    const list = us ? trips.attention() : talk ? [{ n: 4, label: `${s_(talk, "person", "people")} to talk to`, text: "Scorecard", tone: "warn", to: ["score"] }] : [];
     return list.concat(!locked("check") && hasRates && weekWork(dispatches, w).runs > 0 && !(entryFor(w)?.amountDeposited > 0)
-      ? [{ n: 3, label: `Check last week’s ${WHO} pay`, text: "Not checked", tone: "warn", to: ["check", "1"] }] : []);
+      ? [{ n: 3, label: `Check last ${PER}’s ${WHO} pay`, text: "Not checked", tone: "warn", to: ["check", "1"] }] : []);
   };
 
   // ── People, week view ──
   const Week = () => {
     const list = Array.from({ length: 7 }, (_, i) => addDays(today, i)), here = working.filter(drives);
-    const lastDay = az && lastRouteDay(dispatches, addDays(today, 1)), need = az ? (lastDay ? dayRoutes(dispatches, lastDay).length : 0) : routes.length;
+    const lastDay = az && lastRouteDay(dispatches, addDays(today, 1)), need = us ? 0 : az ? (lastDay ? dayRoutes(dispatches, lastDay).length : 0) : routes.length;
     const toggle = (d, day) => change({ scheduleData: (s) => ({ ...s, availability: { ...s.availability, [d.id]: { ...s.availability?.[d.id], [day]: worksOn(s, d.id, day) ? "Unavailable" : "Available" } } }) });
     return (
       <>
@@ -114,28 +127,30 @@ export default function routePages(x) {
 
   // ── Pay check ──
   const week = (back) => {
-    const w = payWeek(today, rates.startsOn, back), entry = entryFor(w);
-    const work = entry?.typed ? { empty: 0, ...entry.typed } : weekWork(dispatches, w); // totals typed for the week win over the routes
+    const w = period(back), entry = entryFor(w);
+    const work = { empty: 0, ...(entry?.typed || weekWork(dispatches, w)), extras: extras(w) }; // totals typed for the week win over the routes
     const old = entry && !entry.rates && !entry.typed; // typed on the older Settlement page
     const used = entry?.rates || rates;
     return { w, work, entry, old, ...(old ? { lines: [], total: cents(entry.expectedTotal) } : expectedPay(used, work, entry?.stopBonuses)) };
   };
+  const did = (work) => [s_(work.stops, "stop"), !us && s_(work.packs, "package"), s_(work.miles, "mile")].filter(Boolean).join(", ");
   const Check = () => {
     const back = Math.max(0, parseInt(p.subScreen) || 0), { w, work, entry, old, lines, total } = week(back);
     const paid = entry && entry.amountDeposited !== "" ? cents(entry.amountDeposited) : null, gap = paid == null ? 0 : paid - total;
     return (
       <>
         <div><button onClick={() => go("money")}>‹ Money</button></div>
-        <div className="day"><button aria-label="Week before" onClick={() => go("check", String(back + 1))}>‹</button><h1>{["This week", "Last week"][back] || `${fmt(w.start)} to ${fmt(w.end)}`}</h1><button aria-label="Week after" disabled={!back} onClick={() => go("check", String(back - 1))}>›</button></div>
-        <p className="dim">{fmt(w.start)} to {fmt(w.end)}. {entry?.typed ? "Totals you typed: " : `${s_(work.runs, "finished route")}, `}{s_(work.stops, "stop")}, {s_(work.packs, "package")}, {s_(work.miles, "mile")}.</p>
-        {work.empty > 0 && <p className="warn">{s_(work.empty, "finished route")} {work.empty === 1 ? "has" : "have"} no stops entered, so this may be too low.</p>}
-        {!hasRates && !entry ? <div className="card"><strong>Add your contract rates first</strong><p className="dim">What {WHO} pays you each week, and for each route, stop, package or mile. They are in your {paper}.</p><button className="main" onClick={() => setOpen({ form: "rates" })}>Add the rates</button></div> : (
+        <div className="day"><button aria-label={`${us ? "Month" : "Week"} before`} onClick={() => go("check", String(back + 1))}>‹</button><h1>{title(w, back)}</h1><button aria-label={`${us ? "Month" : "Week"} after`} disabled={!back} onClick={() => go("check", String(back - 1))}>›</button></div>
+        <p className="dim">{fmt(w.start)} to {fmt(w.end)}. {entry?.typed ? "Totals you typed: " : `${s_(work.runs, `finished ${UNIT}`)}, `}{did(work)}.</p>
+        {work.empty > 0 && (!us || rates.stop > 0) && <p className="warn">{s_(work.empty, `finished ${UNIT}`)} {work.empty === 1 ? "has" : "have"} no stops entered, so this may be too low.</p>}
+        {!hasRates && !entry ? <div className="card"><strong>Add your contract rates first</strong><p className="dim">What {WHO} pays you each {PER}, and for each {us ? "trip, stop or mile" : "route, stop, package or mile"}, if your contract has that. They are in your {paper}.</p><button className="main" onClick={() => setOpen({ form: "rates" })}>Add the rates</button></div> : (
           <div className="two">
             <section className="stack">
               <div className="card"><h2>{WHO} should pay</h2>
-                <div className="kv">{old && <><span>From the older Settlement page</span><span>{fromCents(total)}</span></>}{lines.map((l) => [<span key={l.k}>{l.label}{l.times != null && l.k !== "fixed" && ` (${num(l.times)} × ${perStopText(l.rate)})`}</span>, <span key={`${l.k}$`}>{fromCents(l.pay)}</span>])}<strong>Total</strong><strong>{fromCents(total)}</strong></div></div>
-              <div className="wrap"><button onClick={() => setOpen({ form: "rates" })}>Change the rates</button>{!old && <button onClick={() => setOpen({ form: "totals", back })}>{entry?.typed ? "Change the totals" : "Type the week’s totals"}</button>}</div>
-              {!old && <p className="dim">{entry?.typed ? "This week uses the totals you typed, not your routes." : "Stops, packages and miles come from routes marked done. You can also type the totals for the week."}</p>}
+                <div className="kv">{old && <><span>From the older Settlement page</span><span>{fromCents(total)}</span></>}{lines.map((l) => [<span key={l.k}>{labels[l.k] || l.label}{l.times != null && l.k !== "fixed" && ` (${num(l.times)} × ${perStopText(l.rate)})`}</span>, <span key={`${l.k}$`}>{fromCents(l.pay)}</span>])}<strong>Total</strong><strong>{fromCents(total)}</strong></div></div>
+              <div className="wrap"><button onClick={() => setOpen({ form: "rates" })}>Change the rates</button>{!old && <button onClick={() => setOpen({ form: "totals", back })}>{entry?.typed ? "Change the totals" : `Type the ${PER}’s totals`}</button>}</div>
+              {!old && <p className="dim">{entry?.typed ? `This ${PER} uses the totals you typed, not your ${UNIT}s.` : us ? "Trips, stops and miles come from trips that arrived. You can also type the totals for the month." : "Stops, packages and miles come from routes marked done. You can also type the totals for the week."}</p>}
+              {work.extras.some((d) => !d.paper) && <><h2>Papers you still need</h2><ul className="li">{work.extras.filter((d) => !d.paper).map((d) => <li key={d.id}><button onClick={() => setOpen({ form: "paper", id: d.id, k: "paper" })}><span><strong>{d.routeName}</strong><span className="dim">{near(d.date)}, {fromCents(cents(d.extra))}</span></span><span className="r bad">Missing</span></button></li>)}</ul></>}
             </section>
             <section className="stack"><div className="card"><h2>{WHO} paid</h2>
               {paid == null ? <p className="dim">{back ? "Enter the deposit to see if it matches." : "When the deposit arrives, enter it here to see if it matches."}</p> : <><div className="num huge">{fromCents(paid)}</div>
@@ -150,7 +165,7 @@ export default function routePages(x) {
   const MoneyCard = () => {
     if (locked("check")) return null;
     const { total } = week(0);
-    return <div className="card"><div className="row"><span><strong>{WHO} pay this week</strong><span className="dim">{hasRates ? "So far, from finished routes" : "Add your contract rates to see it"}</span></span>{hasRates && <span className="num">{fromCents(total)}</span>}</div><button onClick={() => go("check")}>{hasRates ? "Check it against what they paid" : "Set it up"}</button></div>;
+    return <div className="card"><div className="row"><span><strong>{WHO} pay this {PER}</strong><span className="dim">{hasRates ? `So far, from finished ${UNIT}s` : "Add your contract rates to see it"}</span></span>{hasRates && <span className="num">{fromCents(total)}</span>}</div><button onClick={() => go("check")}>{hasRates ? "Check it against what they paid" : "Set it up"}</button></div>;
   };
 
   // ── Amazon scorecard ──
@@ -186,6 +201,7 @@ export default function routePages(x) {
   // ── Panels. Returns nothing for the panels every type shares. ──
   const form = () => {
     const o = open, gone = <Sheet title="This was removed" onClose={close}><p>Someone deleted this while you had it open.</p></Sheet>;
+    if (us) { const f = trips.form(o); if (f) return f; }
     if (o.form === "run") {
       const row = az ? runOn(dispatches, D, o.route) : null, r = az ? row && { id: row.routeName, name: row.routeName, driverId: "" } : routes.find((y) => eq(y.id, o.route)); if (!r) return gone;
       const run = az ? (row.driverId ? row : null) : runOn(dispatches, D, r.name), has = run || row, later = daysUntil(D) > 0;
@@ -305,38 +321,38 @@ export default function routePages(x) {
       </Sheet>;
     }
     if (o.form === "rates") return <Sheet title={`Your ${WHO} rates`} onClose={close} onSave={(f) => {
-      const next = Object.fromEntries(RATES.map(([k]) => [k, f.rate(k) ?? 0]));
+      const next = Object.fromEntries(rateList.map(([k]) => [k, f.rate(k) ?? 0]));
       if (Object.values(next).some(Number.isNaN)) return "Enter each rate as a number, such as 2.35. Leave it empty if you don’t have one.";
       if (!Object.values(next).some((n) => n > 0)) return "Enter at least one rate.";
-      setSettings((s) => ({ ...s, [kind.rates]: { ...next, startsOn: Number(f.get("starts")) } })); say("Rates saved");
+      setSettings((s) => ({ ...s, [kind.rates]: { ...next, ...(!us && { startsOn: Number(f.get("starts")) }) } })); say("Rates saved");
     }}>
-      <p className="dim">Copy these from your {paper}. Weeks where you already entered the deposit keep the rates they had.</p>
-      {RATES.map(([k, label]) => <Num key={k} name={k} label={label} value={rates[k] || ""} />)}
-      <label className="f">{WHO} pay week starts on<select name="starts" defaultValue={rates.startsOn}>{FULL.map((n, i) => <option key={n} value={i}>{n}</option>)}</select></label>
+      <p className="dim">Copy these from your {paper}. {us ? "Months" : "Weeks"} where you already entered the deposit keep the rates they had.</p>
+      {rateList.map(([k, label]) => <Num key={k} name={k} label={label} value={rates[k] || ""} />)}
+      {!us && <label className="f">{WHO} pay week starts on<select name="starts" defaultValue={rates.startsOn}>{FULL.map((n, i) => <option key={n} value={i}>{n}</option>)}</select></label>}
     </Sheet>;
     if (o.form === "totals") {
-      const { w, work, entry } = week(o.back), id = entry ? entry.id : `week-${w.start}`;
+      const { w, work, entry } = week(o.back), id = entry ? entry.id : idOf(w);
       const save = (typed) => {
-        const used = entry?.rates || rates, sum = typed || weekWork(dispatches, w), paid = entry && entry.amountDeposited !== "";
+        const used = entry?.rates || rates, sum = { ...(typed || weekWork(dispatches, w)), extras: work.extras }, paid = entry && entry.amountDeposited !== "";
         const expected = expectedPay(used, sum, entry?.stopBonuses).total;
         const row = { stopBonuses: "", amountDeposited: "", depositDate: "", notes: "", weekEnding: w.end, ...entry, id, typed, stops: sum.stops, packages: sum.packs, ratePerStop: used.stop || "", fuelSurcharge: Math.round(sum.stops * (used.fuel || 0) * 100) / 100, expectedTotal: expected / 100, variance: paid ? (cents(entry.amountDeposited) - expected) / 100 : 0 };
         change({ settlementLog: (l) => [...(typed || paid ? [row] : []), ...l.filter((y) => y.id !== id)] }, "Saved");
       };
-      return <Sheet title="Totals for the week" onClose={close} onSave={(f) => {
+      return <Sheet title={`Totals for the ${PER}`} onClose={close} onSave={(f) => {
         const [runs, stops, packs, miles] = ["runs", "stops", "packs", "miles"].map((k) => f.num(k) ?? 0);
         if ([runs, stops, packs, miles].some((n) => !(n >= 0 && n % 1 === 0))) return "Enter whole numbers, such as 3200.";
         save({ runs, stops, packs, miles });
       }}>
-        <p className="dim">{fmt(w.start)} to {fmt(w.end)}. Use this if you don’t enter stops for each route, or to try out numbers.</p>
-        {rates.day > 0 && <Text name="runs" label="Routes run, counting each day (5 routes for 6 days is 30)" inputMode="numeric" value={work.runs || ""} />}
+        <p className="dim">{fmt(w.start)} to {fmt(w.end)}. {us ? "Use this if you don’t save each trip" : "Use this if you don’t enter stops for each route"}, or to try out numbers.</p>
+        {rates.day > 0 && <Text name="runs" label={us ? "Trips run" : "Routes run, counting each day (5 routes for 6 days is 30)"} inputMode="numeric" value={work.runs || ""} />}
         <Text name="stops" label="Stops" inputMode="numeric" value={work.stops || ""} />
-        <Text name="packs" label="Packages" inputMode="numeric" value={work.packs || ""} />
+        {!us && <Text name="packs" label="Packages" inputMode="numeric" value={work.packs || ""} />}
         <Text name="miles" label="Miles" inputMode="numeric" value={work.miles || ""} />
-        {entry?.typed && <button type="button" onClick={() => { close(); save(null); }}>Use my routes instead</button>}
+        {entry?.typed && <button type="button" onClick={() => { close(); save(null); }}>Use my {UNIT}s instead</button>}
       </Sheet>;
     }
     if (o.form === "deposit") {
-      const { w, work, entry, old, total } = week(o.back), id = entry ? entry.id : `week-${w.start}`;
+      const { w, work, entry, old, total } = week(o.back), id = entry ? entry.id : idOf(w);
       const linked = revenue.find((y) => y.source === "settlement" && y.sourceId === id);
       const typed = !linked && revenue.some((y) => y.date >= w.start && y.date <= addDays(w.end, 14) && (y.description || "").toLowerCase().includes(WHO.toLowerCase()));
       return <Sheet title={`What did ${WHO} pay?`} onClose={close} onSave={(f) => {
@@ -353,12 +369,12 @@ export default function routePages(x) {
       }}>
         <Num name="amount" label={`Deposit for ${fmt(w.start)} to ${fmt(w.end)}`} value={entry?.amountDeposited} />
         <Text name="date" label="Day it arrived" type="date" value={entry?.depositDate || today} />
-        {!old && <Num name="extra" label={`Other pay you expected, such as ${az ? "bonuses" : "large packages"} (optional)`} value={entry?.stopBonuses} />}
+        {!old && <Num name="extra" label={`Other pay you expected, such as ${us ? "waiting pay" : az ? "bonuses" : "large packages"} (optional)`} value={entry?.stopBonuses} />}
         {!linked && <Choice name="log" label={typed ? `You already have ${WHO} money in around these days. Add this one too?` : "Add it to Money in?"} value={[typed ? "0" : "1"]} options={[["1", "Yes"], ["0", "No"]]} />}
       </Sheet>;
     }
     return null;
   };
 
-  return { Today, Week, Check, Score, MoneyCard, attention, form };
+  return { Today: us ? trips.Today : Today, Late: us && trips.Late, Week, Check, Score, MoneyCard, attention, form };
 }

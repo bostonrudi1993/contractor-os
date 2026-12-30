@@ -105,14 +105,15 @@ const SEGMENTS = { otr, fedex, amazon, lastmile, usps }
 
 Every segment object has a `features` map (e.g., `loadAnalysis`, `routeProfit`, `brokerScorecard`) that gates which screens appear. A single Clerk organization picks one segment via Settings.
 
-### Simple pages (last-mile, FedEx and Amazon)
+### Simple pages (every type except owner-operators)
 
-The `lastmile` (Lowe's/Home Depot), `fedex` and `amazon` segments get their own menu: Today, People, Trucks, Money, More, plus one Add button. They live in `src/components/simple/`. `App.jsx` picks them with the `simple` flag; every other segment keeps `Nav` and `TopBar`. Older screens still open from More. `SIMPLE_PAGES` maps each new page to the older screen whose role and plan rules it follows.
+The `lastmile` (Lowe's/Home Depot), `fedex`, `amazon` and `usps` segments get their own menu: Today, People, Trucks, Money, More, plus one Add button. They live in `src/components/simple/`. `App.jsx` picks them with the `simple` flag; `otr` keeps `Nav` and `TopBar`. Older screens still open from More. `SIMPLE_PAGES` maps each new page to the older screen whose role and plan rules it follows.
 
 - `src/crew.js` holds the rules. A crew is one `cos_dispatches` row per person per day (`crew-<date>-<driverId>`). Marking a truck Done adds that day to the pay sheet for people paid by the day. Undoing it removes only unpaid days it added itself.
 - `simple.css` is the one exception to inline styles. Every rule is scoped under an `sx` class so it can't affect other screens.
 - FedEx and Amazon have routes instead of crews. `RoutePages.jsx` has their Today, Week, pay check and scorecard pages, and `src/routeDay.js` their rules. The pay check multiplies the owner's own contract rates (`settings.fedexRates` or `amazonRates`) by the week's routes, stops, packages and miles, and compares that with the deposit. A week with a deposit keeps the rates it had (`cos_settlement_log`, id `week-<start>`).
 - Amazon routes are new every day, so they are rows in `cos_dispatches` (`route-<date>-<name>`) and not in `cos_routes`. An empty `driverId` means the route needs a driver. `help` lists who took some of its stops; `withHelp` moves those stops to that person for pay.
+- USPS has timed trips. `TripPages.jsx` has its Today and Late trips pages, and `src/tripDay.js` their rules. Usual trips are in `cos_routes`; a trip on a day is a `cos_dispatches` row (`trip-<date>-<name>`) with when it left and arrived. An extra trip is only a row with `extra`, its price. The USPS pay check runs by the month (`settings.uspsRates`, id `month-<yyyy-mm>`).
 
 ### Crew pay
 

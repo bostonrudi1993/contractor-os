@@ -1,5 +1,5 @@
 // ─── routeDay.js ─────────────────────────────────────────────────────────────
-// The rules behind the FedEx Ground and Amazon pages: who runs which route on a day, who is free, and
+// The rules behind the FedEx Ground and Amazon pages, and the pay check for USPS too: who runs which route on a day, who is free, and
 // what FedEx or Amazon should pay for the week. No screens here, so they are easy to check.
 //
 // FedEx routes are the saved ones in cos_routes, plus { area, driverId (usual driver), vehicle (usual truck) }.
@@ -50,19 +50,20 @@ export const fillUsual = (dispatches, date, routes, drivers, days) => routes.red
   return !driver || busy || !canWork(driver, date, days) || runOn(list, date, r.name) ? list : setRoute(list, date, r.name, driver, { vehicleName: r.vehicle || "" });
 }, dispatches);
 
-// ── What FedEx or Amazon should pay ──
+// ── What FedEx, Amazon or USPS should pay ──
 export const RATES = [["fixed", "Fixed amount each week"], ["day", "For each route, each day"], ["stop", "For each stop"], ["pack", "For each package"], ["mile", "For each mile"], ["fuel", "Fuel, for each stop"]];
 export const payWeek = (today, startsOn, back = 0) => {
   const start = addDays(weekStartOf(today, startsOn), -7 * back);
   return { start, end: addDays(start, 6) };
 };
 export function weekWork(dispatches, { start, end }) {
-  const done = dispatches.filter((d) => live(d) && d.routeName && d.status === "completed" && d.date >= start && d.date <= end);
+  const done = dispatches.filter((d) => live(d) && d.routeName && d.extra == null && d.status === "completed" && d.date >= start && d.date <= end);
   return { runs: done.length, stops: done.reduce((n, d) => n + count(d.stops), 0), packs: done.reduce((n, d) => n + count(d.packages), 0), miles: done.reduce((n, d) => n + count(d.miles), 0), empty: done.filter((d) => !count(d.stops)).length };
 }
-export function expectedPay(rates, { runs = 0, stops, packs, miles = 0 }, extra = 0) {
+export function expectedPay(rates, { runs = 0, stops, packs, miles = 0, extras = [] }, extra = 0) {
   const times = { fixed: 1, day: runs, stop: stops, pack: packs, mile: miles, fuel: stops };
   const lines = RATES.filter(([k]) => rates[k] > 0).map(([k, label]) => ({ k, label, times: times[k], rate: rates[k], pay: Math.round(times[k] * rates[k] * 100 + 1e-6) }));
+  extras.forEach((d) => lines.push({ k: d.id, label: d.label, pay: cents(d.extra) })); // USPS extra trips, each with its own price
   if (extra > 0) lines.push({ k: "extra", label: "Other pay you expected", pay: cents(extra) });
   return { lines, total: lines.reduce((n, l) => n + l.pay, 0) }; // in cents
 }
