@@ -130,7 +130,7 @@ Every save says which version it started from. If someone else saved first, the 
 
 ### Authentication
 
-Clerk handles sign-in/sign-up and multi-org. Every user must belong to a Clerk organization. Roles: owner (org:admin), manager (membership `publicMetadata.role === "manager"`), and driver (everyone else, so a new invite starts with the least access). The owner sets roles in Users, through `api/team.js`. The server enforces them (`accessFor` in `api/_lib/clerkAuth.js`); keep the copy in `App.jsx` in step. Drivers only get `DriverHome.jsx`, and only the data `api/_lib/driverView.js` lets through.
+Clerk handles sign-in/sign-up and multi-org. Every user must belong to a Clerk organization. Roles: owner (org:admin), manager (membership `publicMetadata.role === "manager"`), and driver (everyone else, so a new invite starts with the least access). The owner sets roles in Users, through `api/team.js`. `LoginCard.jsx`, on a person's page in People, invites a driver through the same file: the invite carries `role` and `driverId`, and Clerk copies them to the membership when it is accepted. The server enforces them (`accessFor` in `api/_lib/clerkAuth.js`); keep the copy in `App.jsx` in step. Drivers only get `DriverHome.jsx`, and only the data `api/_lib/driverView.js` lets through.
 
 ### AI features
 
