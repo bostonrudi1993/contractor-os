@@ -1,6 +1,7 @@
 import { isoDate } from "../../dates.js";
 import { isLinkedExpense, thisYear } from "../../money.js";
 import { useState } from "react";
+import PaySheet from "./PaySheet.jsx";
 // Payroll screen
 export default function Payroll(p) {
   const {
@@ -38,7 +39,7 @@ export default function Payroll(p) {
     dotAnswer, setDotAnswer, dotQ, setDotQ,
     pasteText, setPasteText, parsedLoad, setParsedLoad, loadForm, setLoadForm,
     analyzeStep, setAnalyzeStep, analyzeSubTab, setAnalyzeSubTab,
-    payrollSub, setPayrollSub, payrollShowAdd, setPayrollShowAdd,
+    payrollSub: chosenTab, setPayrollSub, payrollShowAdd, setPayrollShowAdd,
     payrollForm, setPayrollForm, payrollPreview, setPayrollPreview, payStub, setPayStub,
     fuelSub, setFuelSub, fuelShowAdd, setFuelShowAdd, fuelForm, setFuelForm,
     invoiceSub, setInvoiceSub, invoiceEditId, setInvoiceEditId, invoiceEditForm, setInvoiceEditForm,
@@ -84,6 +85,8 @@ export default function Payroll(p) {
     statusColor, statusLabel, gradeColor, MODAL_CONFIGS,
   } = p;
   const [year, setYear] = useState(thisYear());
+  // Delivery contractors usually pay by the day, so they start on the pay sheet.
+  const payrollSub = chosenTab || (segment==="lastmile" ? "sheet" : "runs");
   return (()=>{
         const calcRunPay=(driver,form)=>{const rate=parseFloat(driver.payRate||0);let gross=0,breakdown="";switch(driver.payType){case"per_mile":gross=rate*parseFloat(form.miles||0);breakdown=`${form.miles} mi × $${rate}/mi`;break;case"hourly":gross=rate*parseFloat(form.hours||0);breakdown=`${form.hours} hrs × $${rate}/hr`;break;case"percentage":gross=(rate/100)*parseFloat(form.loadRevenue||0);breakdown=`${rate}% of $${form.loadRevenue}`;break;case"salary":gross=rate/52;breakdown=`$${rate}/yr ÷ 52 weeks`;break;case"per_stop":gross=rate*parseFloat(form.stops||0);breakdown=`${form.stops} stops × $${rate}/stop`;break;case"per_day":gross=rate*parseFloat(form.days||0);breakdown=`${form.days} days × $${rate}/day`;break;default:gross=parseFloat(form.manualAmount||0);breakdown="Manual entry";}if(String(form.manualAmount??"").trim()!==""){gross=parseFloat(form.manualAmount)||0;breakdown="Manual amount";}return{gross:parseFloat(gross.toFixed(2)),breakdown};};
         const totalUnpaid=payroll.filter(r=>r.status==="unpaid").reduce((s,r)=>s+r.gross,0);
@@ -93,6 +96,8 @@ export default function Payroll(p) {
         const inYear=(r,y)=>runDate(r).startsWith(y);
         const years=[...new Set([thisYear(),...payroll.map(r=>runDate(r).slice(0,4)).filter(Boolean)])].sort().reverse();
         const yearRuns=payroll.filter(r=>inYear(r,year));
+        const advancesOf=runs=>runs.reduce((s,r)=>s+(r.advances||0),0);
+        const yearAdvances=advancesOf(yearRuns);
         // One row per driver paid that year, including drivers who have since been removed.
         const yearRows=[...new Map([...drivers.map(d=>[String(d.id),{id:d.id,name:d.name,payType:d.payType}]),
           ...yearRuns.filter(r=>!drivers.some(d=>String(d.id)===String(r.driverId))).map(r=>[String(r.driverId),{id:r.driverId,name:`${r.driverName} (removed)`,payType:r.payType}])]).values()];
@@ -101,8 +106,9 @@ export default function Payroll(p) {
         const extraFields=selDriver?(PAY_FIELDS[selDriver.payType]||[["manualAmount","Pay Amount ($)","number"]]):[];
         return(
         <div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden"}}>
-          <SubNav tabs={[["runs","Pay Runs"],["summary","Driver Summary"],["ytd","Yearly Report"]]} active={payrollSub} onSelect={setPayrollSub}/>
-          <div style={{flex:1,overflowY:"auto",padding:24}}>
+          <SubNav tabs={[["sheet","Pay Sheet"],["runs","Pay Runs"],["summary","Driver Summary"],["ytd","Yearly Report"]]} active={payrollSub} onSelect={setPayrollSub}/>
+          {payrollSub==="sheet"&&<PaySheet accent={accent} drivers={drivers} setDrivers={setDrivers} payroll={payroll} setPayroll={setPayroll} setExpenses={setExpenses} paySheet={p.paySheet} setPaySheet={p.setPaySheet} settings={settings} setSettings={setSettings}/>}
+          {payrollSub!=="sheet"&&<div style={{flex:1,overflowY:"auto",padding:24}}>
             {payrollSub==="runs"&&(
               <div style={{maxWidth:860,margin:"0 auto",animation:"fadeUp 0.3s ease"}}>
                 <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:20}}>
@@ -200,9 +206,10 @@ export default function Payroll(p) {
                     <div style={{padding:"10px 14px",fontSize:11,color:"#ef4444"}}>{fmt$(yearRuns.filter(r=>r.status==="unpaid").reduce((s,r)=>s+r.gross,0))} owed</div>
                   </div>
                 </div>
+                {yearAdvances>0&&<div style={{fontSize:12,color:"#b3aea2",marginTop:12,lineHeight:1.6}}>These totals are the money sent on payday. Another {fmt$(yearAdvances)} was given earlier as advances and taken back out of pay{" "}({yearRows.map(d=>[d.name,advancesOf(yearRuns.filter(r=>String(r.driverId)===String(d.id)))]).filter(([,a])=>a>0).map(([n,a])=>`${n} ${fmt$(a)}`).join(", ")}). Tell your accountant about both.</div>}
               </div>
             )}
-          </div>
+          </div>}
           {/* Pay Stub Modal */}
           {payStub&&(<div style={{position:"fixed",top:0,left:0,right:0,bottom:0,background:"rgba(0,0,0,0.85)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:1000,padding:20}} onClick={()=>setPayStub(null)}><div style={{background:"#141414",border:`1px solid ${accent}44`,borderRadius:10,padding:"28px 32px",maxWidth:480,width:"100%",animation:"fadeUp 0.2s ease"}} onClick={e=>e.stopPropagation()}><div style={{textAlign:"center",marginBottom:20,paddingBottom:16,borderBottom:"1px solid #222"}}><div style={{fontFamily:"'Barlow Condensed',sans-serif",fontSize:22,fontWeight:900,color:"#e8e4d8"}}>PAY STUB</div><div style={{fontSize:10,color:"#999",marginTop:4}}>ContractorOS · {new Date().toLocaleDateString()}</div></div><div style={{display:"flex",flexDirection:"column",gap:10}}>{[["Driver",payStub.driverName],["Pay Period",`${payStub.periodStart}${payStub.periodEnd?" → "+payStub.periodEnd:""}`],["Pay Type",payStub.payType?.replace(/_/g," ")],["Calculation",payStub.breakdown],["Status",payStub.status==="paid"?`Paid ${fmtDate(payStub.paidDate)}`:"Unpaid"]].map(([lbl,val])=>(<div key={lbl} style={{display:"flex",justifyContent:"space-between",borderBottom:"1px solid #1a1a1a",paddingBottom:8}}><span style={{fontSize:10,color:"#999",textTransform:"uppercase",letterSpacing:"0.1em"}}>{lbl}</span><span style={{fontSize:12,color:"#c8c4bc"}}>{val}</span></div>))}<div style={{display:"flex",justifyContent:"space-between",marginTop:8,paddingTop:8,borderTop:"2px solid #2a2a2a"}}><span style={{fontFamily:"'Barlow Condensed',sans-serif",fontSize:18,fontWeight:800,color:"#e8e4d8"}}>GROSS PAY</span><span style={{fontFamily:"'Barlow Condensed',sans-serif",fontSize:24,fontWeight:900,color:"#22c55e"}}>{fmt$(payStub.gross)}</span></div>{payStub.notes&&<div style={{fontSize:11,color:"#999",fontStyle:"italic"}}>Note: {payStub.notes}</div>}</div><button onClick={()=>window.print()} style={{...S.btn,width:"100%",marginTop:20}}>Print / Save as PDF</button></div></div>)}
         </div>

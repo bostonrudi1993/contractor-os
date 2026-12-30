@@ -10,7 +10,7 @@ export function useDataLoader(db, {
   setStopProfitLog, setSettlementLog, setScheduleData, setCoachingLog, setAppearanceLog,
   setDnrLog, setTripSheets, setVanInspectionLog, setBidTracker, setDeadMilesLog, setLoadHistory,
   setWhiteGloveLog, setCalloutLog, setDamageClaims, setFuelCardImports,
-  setAssetsList, setDebtList, setPayablesList, setHealthScoreHistory, setScorecardData,
+  setAssetsList, setDebtList, setPayablesList, setHealthScoreHistory, setScorecardData, setPaySheet,
   setDbLoaded, setLoadError,
 }) {
   useEffect(() => {
@@ -96,6 +96,7 @@ export function useDataLoader(db, {
         setFilings(merged);
       }
       setPayroll(_payroll);
+      setPaySheet(pick(D.paySheet, []));
       setFuelLog(_fuelLog);
       setInvoices(_invoices);
       setOdometer(_odometer);
@@ -153,8 +154,14 @@ function useDebouncedSave(db, dbLoaded, key, value) {
     db.setLocal(key, value);
     // The first run is the data we just read. Only save real changes after that.
     if (!loaded.current) { loaded.current = true; return; }
-    const t = setTimeout(() => db.save(key), DEBOUNCE_MS);
-    return () => clearTimeout(t);
+    let t;
+    const stop = () => { clearTimeout(t); document.removeEventListener("visibilitychange", onHide); };
+    const save = () => { stop(); db.save(key); };
+    // Phones can close a page soon after you switch to another app, so save right away then.
+    const onHide = () => { if (document.visibilityState === "hidden") save(); };
+    t = setTimeout(save, DEBOUNCE_MS);
+    document.addEventListener("visibilitychange", onHide);
+    return stop;
   }, [value, dbLoaded]);
 }
 
