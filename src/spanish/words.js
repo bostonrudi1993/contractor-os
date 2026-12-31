@@ -835,7 +835,7 @@ export default {
   "When a truck is marked done, its crew gets that day on the weekly pay sheet.": "Cuando un camión se marca como listo, su equipo recibe ese día en la hoja de pago semanal.",
   "Set up Today": "Preparar Hoy",
   "Almost set up": "Ya casi está listo",
-  "Today is empty until you add a few things. Do these in order.": "Hoy está vacío hasta que agregues algunas cosas. Hazlas en orden.",
+  "The numbers above fill in as you add things. Do these in order.": "Los números de arriba se llenan a medida que agregas cosas. Hazlas en orden.",
   "Today is ready to use. These steps are still open.": "Hoy ya se puede usar. Estos pasos siguen abiertos.",
   "(done)": "(listo)",
   "{0} You can do this later.": "{0} Puedes hacerlo después.",

@@ -153,18 +153,20 @@ export default function loadPages(x) {
   const Today = () => {
     const { now, next } = nowAndNext(loads), done = loads.filter((l) => [4, 5].includes(step(l)) && deliveredOn(l) === today), list = [...now, ...done];
     const active = loads.filter((l) => step(l) < 4), owed = owedNow(), first = now[0];
+    const numbers = Numbers(active.length > 0 && { label: "Miles booked", value: num(active.reduce((m, l) => m + allMiles(l), 0)), note: `On ${s_(active.length, "load")}` },
+      first && settings.loadRules && { label: "This load leaves you", value: fromCents(Math.round((shouldPay(first).total - costOf(rules, allMiles(first))) / 100) * 100), note: `At ${perMile(parseFloat(rules.cost) || 0)} a mile` },
+      { label: "Brokers owe you", value: fromCents(Math.round(owed.total / 100) * 100), note: owed.late > 0 ? `${fromCents(owed.late)} is late` : owed.total > 0 ? "None of it is late" : "Nothing is waiting", onClick: () => go("loads") });
     return (
       <>
         {Top()}
+        {!list.length && numbers}
         {Setup()}
         <div className="two">
           <section className="stack">
             {locked("loads") ? Locked({ what: "Loads", id: "loads" }) : <>
               {!mustSetup && !list.length && <div className="card"><strong>No load booked</strong><p className="dim">Check what a load leaves you before you take it. Booking it saves the rest.</p></div>}
               <div className="grid">{list.map(Card)}</div>
-              {Numbers(active.length > 0 && { label: "Miles booked", value: num(active.reduce((m, l) => m + allMiles(l), 0)), note: `On ${s_(active.length, "load")}` },
-                first && settings.loadRules && { label: "This load leaves you", value: fromCents(Math.round((shouldPay(first).total - costOf(rules, allMiles(first))) / 100) * 100), note: `At ${perMile(parseFloat(rules.cost) || 0)} a mile` },
-                { label: "Brokers owe you", value: fromCents(Math.round(owed.total / 100) * 100), note: owed.late > 0 ? `${fromCents(owed.late)} is late` : owed.total > 0 ? "None of it is late" : "Nothing is waiting", onClick: () => go("loads") })}
+              {list.length > 0 && numbers}
               <div className="wrap"><button className={now.length || mustSetup ? "" : "main"} onClick={() => go("calc")}>Check a load before you take it</button><button onClick={() => setOpen({ form: "load" })}>Book a load</button></div>
               {next.length > 0 && <><h2>Next loads</h2>{Rows({ list: next })}</>}
             </>}
