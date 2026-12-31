@@ -1456,6 +1456,14 @@ function ContractorOS() {
     return <PlanScreen subscription={subscription} orgId={organization.id} userEmail={user?.emailAddresses?.[0]?.emailAddress||""} authedFetch={authedFetch} signOut={signOut}/>;
   }
 
+  // Stripe's billing page: change the card, see invoices, or cancel. The server allows owners only.
+  const openBilling = async () => {
+    const r = await authedFetch("/api/billing-portal", {method:"POST", body: JSON.stringify({orgId: organization.id})});
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok || !d.url) throw new Error(d.error || "Billing could not be opened. Please try again.");
+    window.location.href = d.url;
+  };
+
   // ── Build shared props for all screens ──
   const SubNav = ({tabs,active,onSelect}) => <SubNavComp tabs={tabs} active={active} accent={accent} onSelect={onSelect}/>;
   const Stat = ({label,value,color,sub}) => <StatCard label={label} value={value} color={color||accent} sub={sub} card={S.card}/>;
@@ -1720,7 +1728,7 @@ function ContractorOS() {
     {screen==="reports" && <Reports {...screenProps}/>}
     {screen==="trends" && <Trends {...screenProps}/>}
     {screen==="users" && <Users {...screenProps}/>}
-    {screen==="settings" && <Settings seg={seg} accent={accent} S={S} settings={settings} setSettings={setSettings} segment={segment} organization={organization} currentTier={currentTier} TIERS={TIERS} onUpgrade={(tierKey)=>{setUpgradeTargetTier(tierKey||"enterprise");setUpgradeTargetScreen("");setUpgradeEmail(user?.emailAddresses?.[0]?.emailAddress||"");setUpgradeSent(false);setShowUpgradeModal(true);}}/>}
+    {screen==="settings" && <Settings seg={seg} accent={accent} S={S} settings={settings} setSettings={setSettings} segment={segment} organization={organization} currentTier={currentTier} TIERS={TIERS} onUpgrade={(tierKey)=>{setUpgradeTargetTier(tierKey||"enterprise");setUpgradeTargetScreen("");setUpgradeEmail(user?.emailAddresses?.[0]?.emailAddress||"");setUpgradeSent(false);setShowUpgradeModal(true);}} onManageBilling={userRole==="owner"&&subscription.hasBillingAccount?openBilling:null}/>}
     {screen==="payroll" && <Payroll {...screenProps}/>}
     {screen==="dispatch" && <Dispatch {...screenProps}/>}
     {screen==="invoices" && <Invoices {...screenProps}/>}
