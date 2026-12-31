@@ -19,10 +19,19 @@ const TODAY = {
 };
 
 // What each step says. A step for a page this person can't open is left out.
-export function tourSteps({ segment, locked, vans, nextStep }) {
+export function tourSteps({ segment, locked, vans, nextStep, empty }) {
   const otr = segment === "otr";
+  // The dashboard only shows what this person may open, so the walkthrough only names that.
+  const shown = [
+    !locked("money") && "the money that came in this week",
+    otr ? !locked("loads") && "what brokers owe you" : !locked("payroll") && "the crew pay you owe",
+    !locked(otr ? "loads" : "dispatch") && { lastmile: "how far your trucks are", usps: "how far your trips are", otr: "your load on the road" }[segment] || (!otr && !locked("dispatch") && "how far your routes are"),
+    "what needs attention",
+  ].filter(Boolean);
+  const list = shown.length > 1 ? `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}` : shown[0];
   return [
     ["dashboard", "Today", locked(otr ? "loads" : "dispatch") ? "Start here each day. It shows what needs your attention, such as papers about to run out." : `Start here each day. ${TODAY[segment]}`],
+    ["dash", "Your dashboard", `The top of Today shows ${list}. ${empty ? "It fills in as you add your information." : "Tap a number to see more."}`],
     otr ? ["loads", "Loads", "Check a load before you take it, book it, and follow it until the broker pays."]
       : ["people", "People", "Everyone who works for you, with their pay and papers. Tap a name to open it."],
     ["trucks", "Trucks", "Miles, service, papers and costs for each truck. Tap a truck to open it."],
@@ -30,7 +39,7 @@ export function tourSteps({ segment, locked, vans, nextStep }) {
     ["more", "More", "Everything else is here, such as deadlines, files and settings."],
     ["add", "Add", "Tap this to log fuel, a repair or another cost. It is on every page in this menu."],
     nextStep && ["setup", "Fill in Today", `Today shows more once these steps are done. The first one is: ${nextStep.title.charAt(0).toLowerCase()}${nextStep.title.slice(1)}.`],
-  ].filter((x) => x && (x[0] === "add" || x[0] === "setup" || !locked(x[0]))).map(([id, title, text]) => ({ id, title: vans(title), text: vans(text) }));
+  ].filter((x) => x && (["add", "setup", "dash"].includes(x[0]) || !locked(x[0]))).map(([id, title, text]) => ({ id, title: vans(title), text: vans(text) }));
 }
 
 export default function PhoneTour({ steps, go, onClose, onNoMenu }) {
@@ -41,10 +50,11 @@ export default function PhoneTour({ steps, go, onClose, onNoMenu }) {
 
   useEffect(() => { if (!ref.current.open) ref.current.showModal(); card.current?.focus(); }, []);
   // The last steps go back to Today, so that is where the tour ends.
-  const setup = step.id === "setup";
+  const setup = step.id === "setup", dash = step.id === "dash", onPage = setup || dash; // onPage: lights up part of the page, not a menu button
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
-    go(step.id === "add" || setup ? "dashboard" : step.id);
+    go(step.id === "add" || onPage ? "dashboard" : step.id);
+    if (dash) requestAnimationFrame(() => window.scrollTo(0, 0));
     if (setup) requestAnimationFrame(() => {
       const b = document.querySelector('[data-tour="setup"]');
       if (b) window.scrollBy(0, b.getBoundingClientRect().top - Math.min(240, window.innerHeight / 3));
@@ -68,15 +78,15 @@ export default function PhoneTour({ steps, go, onClose, onNoMenu }) {
   }, [step.id]);
 
   // The card sits above the lit button. On a phone held sideways there is no room above Add, so it goes beside it.
-  // The set-up button is on the page itself, so for that one the card is at the bottom of the screen.
+  // The dashboard and the set-up button are on the page itself, so for those the card is at the bottom of the screen.
   const beside = step.id === "add" && window.innerHeight <= 420;
-  const floor = box && (setup ? window.innerHeight - 14 : beside ? box.top + box.height : box.top - 18);
+  const floor = box && (onPage ? window.innerHeight - 14 : beside ? box.top + box.height : box.top - 18);
   const next = () => { if (!last) return setN(n + 1); start.current = setup; ref.current.close(); };
   return (
     <dialog ref={ref} className="sx-tour" aria-labelledby="sx-tour-title" onClose={() => onClose(start.current)}>
       {box && <div className={`sx-tour-ring ${step.id === "add" ? "round" : ""}`} style={box} onClick={next} />}
-      {box && !setup && <div className="sx-tour-tip" style={{ left: box.left + box.width / 2, top: box.top - 26 }} />}
-      {box && <div ref={card} tabIndex={-1} className={`sx-tour-card ${setup ? "right" : ""}`} style={{ bottom: window.innerHeight - floor, maxHeight: floor - (setup && box.top + box.height < floor - 230 ? box.top + box.height + 12 : 8) }}>
+      {box && !onPage && <div className="sx-tour-tip" style={{ left: box.left + box.width / 2, top: box.top - 26 }} />}
+      {box && <div ref={card} tabIndex={-1} className={`sx-tour-card ${onPage ? "right" : ""}`} style={{ bottom: window.innerHeight - floor, maxHeight: floor - (setup && box.top + box.height < floor - 230 ? box.top + box.height + 12 : 8) }}>
         <div className="row"><p className="dim">{n + 1} of {steps.length}</p>{(!last || setup) && <button className="skip" onClick={() => ref.current.close()}>{setup ? "Later" : "Skip"}</button>}</div>
         <div aria-live="polite">
           <h2 id="sx-tour-title">{step.title}</h2>

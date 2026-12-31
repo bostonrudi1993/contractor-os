@@ -4,6 +4,7 @@ import { RATES, SCORE_LIMITS, STANDBY, addRoutes, callOut, canWork, copyRoutes, 
 import { extrasIn, payMonth } from "../../tripDay.js";
 import tripPages from "./TripPages.jsx";
 import { Choice, Num, Sheet, Text } from "./ui.jsx";
+import { Fleet, Hero } from "./Dash.jsx";
 
 // What is different for FedEx Ground and Amazon: Today is a list of routes, People has a week view, and
 // there is a page that checks what FedEx or Amazon paid. FedEx routes stay the same every day. Amazon routes
@@ -25,7 +26,7 @@ const clock = (t) => { const [h, m] = t.split(":").map(Number); return `${h % 12
 const low = (s) => s.replace(/^(Today|Tomorrow|Yesterday)$/, (m) => m.toLowerCase());
 
 export default function routePages(x) {
-  const { p, D, today, drivers, working, trucks, eq, names, near, fmt, go, locked, open, setOpen, close, say, change, changeRuns, doneText, newId, dayBar, Setup, mustSetup, Attention, Locked, paidOnStops } = x;
+  const { p, D, today, drivers, working, trucks, eq, names, near, fmt, go, locked, open, setOpen, close, say, change, changeRuns, doneText, newId, dayBar, Top, Numbers, truckKind, Setup, mustSetup, Attention, Locked, paidOnStops } = x;
   const { routes, dispatches, scheduleData, calloutLog, settlementLog, scorecardData, revenue, settings, setSettings } = p;
   const az = p.segment === "amazon", us = p.segment === "usps", { who: WHO, paper, van, ...kind } = KIND[p.segment];
   const put = az ? giveRoute : setRoute;
@@ -61,19 +62,26 @@ export default function routePages(x) {
       if (status === "completed" && !(parseInt(run.stops) > 0)) return setOpen({ form: "run", route: r.id, finish: true });
       changeRuns((l) => put(l, D, r.name, person(run.driverId) || { id: run.driverId, name: run.driverName }, { status }), doneText(r.name, [run], status));
     };
+    const finished = on.filter((b) => b.run.status === "completed"), stopsOf = (list) => list.reduce((n, d) => n + (parseInt(d.stops) || 0), 0), all = stopsOf(shown), done = stopsOf(finished.map((b) => b.run));
+    const working_ = shown.length > 0 && !locked("dispatch");
     return (
       <>
-        {dayBar()}
-        <div className="two">
+        {Top({ value: `${finished.length} of ${board.length}`, label: "Routes done" })}
+        {Setup()}
+        {working_ && <Fleet title="On the road" kind={truckKind} words={["Not out", "Out", "Done"]} items={board.map(({ r, run }) => {
+          const state = !run ? -1 : run.status === "completed" ? 2 : run.status === "in_progress" || run.status === "issue" ? 1 : 0, n = parseInt(run?.stops) || 0;
+          return { id: r.id, name: r.name, state, note: !run ? "Needs a driver" : run.status === "issue" ? "Problem" : [["Not out", "Out", "Done"][state], n > 0 && state > 0 && s_(n, "stop")].filter(Boolean).join(", ") };
+        })} />}
+        {Numbers(working_ && (all > 0 ? { label: "Stops finished", value: `${num(done)} of ${num(all)}`, part: done / all } : { label: "Routes done", value: `${finished.length} of ${board.length}`, part: finished.length / board.length }), payTile())}
+        <div className={`two ${working_ ? "dash" : ""}`}>
           <section className="stack">
-            {Setup()}
             {locked("dispatch") ? <Locked what="Daily routes" id="dispatch" /> : (az || routes.length > 0) && working.length > 0 && <p className="dim">{shown.length ? `${s_(shown.length, "route")}, ${s_(sum("stops"), "stop")}, ${s_(sum("packages"), "package")}` : `No ${az ? "routes" : "drivers"} are set for ${low(near(D))} yet.`}</p>}
             {!locked("dispatch") && <>
               {az && !mustSetup && !rows.length && working.length > 0 && <div className="wrap"><button className="main" onClick={() => setOpen({ form: "paste" })}>Add the route list</button>{before && <button onClick={() => changeRuns((l) => copyRoutes(l, before, D, drivers, days), "Routes and drivers copied. Add the stops when you have them.")}>Same routes as {low(near(before))}</button>}</div>}
               {shown.length > 0 && need.length > 0 && <p className="bad">{s_(need.length, "route")} {need.length === 1 ? "needs" : "need"} a driver. {free.length ? `Free: ${names(free.map((d) => d.name))}` : "Nobody is free."}</p>}
               {canFill && <button className="main" onClick={() => changeRuns(fill, "Usual drivers filled in")}>Fill in the usual drivers</button>}
               {waves.map((w) => <div className="stack" key={w ?? "all"}>{w != null && <h2>{w ? `${clock(w)} wave` : "No wave time"}</h2>}<div className="grid board">{board.filter((b) => w == null || b.r.wave === w).map(({ r, run, row = run }) => (
-                <article className="card" key={r.id}>
+                <article className="card" key={r.id} id={`run-${r.id}`}>
                   <div className="row"><div><h3>{r.name}</h3>{r.area && <p className="dim">{r.area}</p>}</div>{row && !later && <button aria-label={`${r.name}, ${row.stops || 0} stops, change`} onClick={() => setOpen({ form: "run", route: r.id })}>{parseInt(row.stops) > 0 ? s_(parseInt(row.stops), "stop") : "Add stops"}</button>}</div>
                   <button className="crew" onClick={() => setOpen({ form: "run", route: r.id })}>{run ? person(run.driverId)?.name || run.driverName : <span className={shown.length ? "bad" : "dim"}>{shown.length ? "Needs a driver" : "Tap to pick a driver"}</span>}
                     {run && <span className="dim" style={{ display: "block" }}>{[run.vehicleName || `No ${van} picked`, parseInt(run.packages) > 0 && s_(parseInt(run.packages), "package")].filter(Boolean).join(", ")}</span>}</button>
@@ -136,8 +144,8 @@ export default function routePages(x) {
     const paid = entry && entry.amountDeposited !== "" ? cents(entry.amountDeposited) : null, gap = paid == null ? 0 : paid - total;
     return (
       <>
-        <div><button onClick={() => go("money")}>‹ Money</button></div>
-        <div className="day"><button aria-label={`${us ? "Month" : "Week"} before`} onClick={() => go("check", String(back + 1))}>‹</button><h1>{title(w, back)}</h1><button aria-label={`${us ? "Month" : "Week"} after`} disabled={!back} onClick={() => go("check", String(back - 1))}>›</button></div>
+        <Hero back={<div><button onClick={() => go("money")}>‹ Money</button></div>} big={hasRates || entry ? fromCents(Math.round(total / 100) * 100) : null} sub={hasRates || entry ? `${WHO} should pay` : `${WHO} pay check`}>
+        <div className="day"><button aria-label={`${us ? "Month" : "Week"} before`} onClick={() => go("check", String(back + 1))}>‹</button><h1>{title(w, back)}</h1><button aria-label={`${us ? "Month" : "Week"} after`} disabled={!back} onClick={() => go("check", String(back - 1))}>›</button></div></Hero>
         <p className="dim">{fmt(w.start)} to {fmt(w.end)}. {entry?.typed ? "Totals you typed: " : `${s_(work.runs, `finished ${UNIT}`)}, `}{did(work)}.</p>
         {work.empty > 0 && (!us || rates.stop > 0) && <p className="warn">{s_(work.empty, `finished ${UNIT}`)} {work.empty === 1 ? "has" : "have"} no stops entered, so this may be too low.</p>}
         {!hasRates && !entry ? <div className="card"><strong>Add your contract rates first</strong><p className="dim">What {WHO} pays you each {PER}, and for each {us ? "trip, stop or mile" : "route, stop, package or mile"}, if your contract has that. They are in your {paper}.</p><button className="main" onClick={() => setOpen({ form: "rates" })}>Add the rates</button></div> : (
@@ -159,6 +167,8 @@ export default function routePages(x) {
       </>
     );
   };
+  // The pay so far on the dashboard, once the owner has typed the contract rates.
+  const payTile = () => { const { w, total } = !locked("check") && hasRates ? week(0) : {}; return w && { label: `${WHO} pay so far`, value: fromCents(Math.round(total / 100) * 100), note: `${fmt(w.start)} to ${fmt(w.end)}`, onClick: () => go("check") }; };
   const MoneyCard = () => {
     if (locked("check")) return null;
     const { total } = week(0);
@@ -177,8 +187,8 @@ export default function routePages(x) {
     const group = (title, l) => l.length > 0 && <><h2>{title}</h2><ul className="li">{l.map(line)}</ul></>;
     return (
       <>
-        <div><button onClick={() => go("more")}>‹ More</button></div>
-        <div className="day"><button aria-label="Week before" onClick={() => go("score", String(back + 1))}>‹</button><h1>{["This week", "Last week"][back] || `${fmt(w.start)} to ${fmt(w.end)}`}</h1><button aria-label="Week after" disabled={!back} onClick={() => go("score", String(back - 1))}>›</button></div>
+        <Hero back={<div><button onClick={() => go("more")}>‹ More</button></div>} big={has.length ? avg("dcr") : null} sub={has.length ? "Packages delivered" : "Driver scorecard"}>
+        <div className="day"><button aria-label="Week before" onClick={() => go("score", String(back + 1))}>‹</button><h1>{["This week", "Last week"][back] || `${fmt(w.start)} to ${fmt(w.end)}`}</h1><button aria-label="Week after" disabled={!back} onClick={() => go("score", String(back - 1))}>›</button></div></Hero>
         <p className="dim">Driver scorecard, {fmt(w.start)} to {fmt(w.end)}</p>
         <div className="two">
           <section className="stack">
