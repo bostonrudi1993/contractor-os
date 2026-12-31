@@ -1426,7 +1426,7 @@ function ContractorOS() {
   // ── Drivers get their own read-only page. They never see the rest of the app. ──
   if(!isStaff){
     if(subscription && !subscription.hasAccess) return <PlanError message="Your company's ContractorOS plan is not active. Ask your company owner to update it." retryLabel="Try again" onRetry={()=>window.location.reload()} signOut={signOut}/>;
-    return <DriverHome S={S} accent={accent} driver={drivers[0]} dispatches={dispatches} payroll={payroll} hosLog={hosLog}
+    return <DriverHome segment={segment} driver={drivers[0]} dispatches={dispatches} payroll={payroll} hosLog={hosLog}
       scheduleData={scheduleData} companyName={organization.name} linked={!!membership?.publicMetadata?.driverId}
       signOut={signOut} fmt$={fmt$} fmtDate={fmtDate}/>;
   }

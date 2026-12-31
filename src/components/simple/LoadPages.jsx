@@ -5,6 +5,7 @@ import { cents, money as fromCents } from "../../paySheet.js";
 import { payMonth } from "../../tripDay.js";
 import { STEPS, allMiles, billOf, brokerStats, costFromRecords, costOf, deliveredOn, iftaDue, loadsIn, nowAndNext, place, priceOf, rulesOf, setStep, shouldPay, stamp, stepOf, waitAt } from "../../loads.js";
 import { Choice, Num, Sheet, Text, readNumber } from "./ui.jsx";
+import { Hero, Road } from "./Dash.jsx";
 
 // What only owner-operators have: loads from booked to paid, checking a load before taking it, and a page that
 // checks what brokers paid. SimplePages.jsx does everything else and passes its shared pieces in as x.
@@ -53,8 +54,7 @@ function Calc({ rules, records, readLoad, onBook, onNumbers, back }) {
   };
   return (
     <>
-      <div><button onClick={back}>‹ Loads</button></div>
-      <h1>Check a load</h1>
+      <Hero back={<div><button onClick={back}>‹ Loads</button></div>} title="Check a load" sub="See what it leaves you before you take it" />
       <div className="two">
         <section className="stack">
           <div className="card">{box("rate", "What they pay for the whole load")}{box("miles", "Miles with the load")}{box("empty", "Empty miles to get there")}{box("stops", "Extra stops, besides pickup and delivery")}</div>
@@ -96,7 +96,7 @@ function PaidForm({ bill, broker, today, onSave, onClose }) {
 }
 
 export default function loadPages(x) {
-  const { p, today, drivers, working, trucks, eq, near, fmt, go, locked, open, setOpen, close, say, change, newId, Setup, mustSetup, Attention, Locked, Photo, shrink } = x;
+  const { p, today, drivers, working, trucks, eq, near, fmt, go, locked, open, setOpen, close, say, change, newId, Top, Numbers, Setup, mustSetup, Attention, Locked, Photo, shrink } = x;
   const { dispatches, invoices, revenue, expenses, brokers, settings, setSettings, filings } = p;
   const rules = rulesOf(settings), loads = loadsIn(dispatches);
   const bill = (l) => billOf(l, invoices, revenue), step = (l) => stepOf(l, bill(l));
@@ -125,6 +125,7 @@ export default function loadPages(x) {
         <button className="open" onClick={() => go("loads", l.id)}>
           <span className="row"><span className="dim">{STEPS[n]}{l.vehicleName && trucks.length > 1 ? `, ${l.vehicleName}` : ""}{nameOf(l) && !mine(l) ? `, ${nameOf(l)}` : ""}</span><span className="num r24">{fromCents(cents(l.rate))}</span></span>
           <h3>{place(l)}</h3>
+          {n < 5 && <Road at={[0, 0.03, 0.5, 0.97, 1][n]} state={n === 0 ? 0 : n === 4 ? 2 : 1} />}
           <span>{n < 2 ? `Pick up ${when(l.date, l.pickupTime)}` : n < 4 ? `Deliver ${when(l.toDate, l.toTime)}` : `Delivered ${low(near(deliveredOn(l)))}`}</span>
           <span className="dim">{[`${num(allMiles(l))} miles${parseFloat(l.empty) > 0 ? `, ${num(l.empty)} of them empty` : ""}`, l.broker].filter(Boolean).join(", ")}</span>
         </button>
@@ -151,20 +152,24 @@ export default function loadPages(x) {
 
   const Today = () => {
     const { now, next } = nowAndNext(loads), done = loads.filter((l) => [4, 5].includes(step(l)) && deliveredOn(l) === today), list = [...now, ...done];
+    const active = loads.filter((l) => step(l) < 4), owed = owedNow(), first = now[0];
     return (
       <>
-        <h1>Today</h1>
+        {Top()}
+        {Setup()}
         <div className="two">
           <section className="stack">
-            {Setup()}
             {locked("loads") ? Locked({ what: "Loads", id: "loads" }) : <>
               {!mustSetup && !list.length && <div className="card"><strong>No load booked</strong><p className="dim">Check what a load leaves you before you take it. Booking it saves the rest.</p></div>}
               <div className="grid">{list.map(Card)}</div>
+              {Numbers(active.length > 0 && { label: "Miles booked", value: num(active.reduce((m, l) => m + allMiles(l), 0)), note: `On ${s_(active.length, "load")}` },
+                first && settings.loadRules && { label: "This load leaves you", value: fromCents(Math.round((shouldPay(first).total - costOf(rules, allMiles(first))) / 100) * 100), note: `At ${perMile(parseFloat(rules.cost) || 0)} a mile` },
+                { label: "Brokers owe you", value: fromCents(Math.round(owed.total / 100) * 100), note: owed.late > 0 ? `${fromCents(owed.late)} is late` : owed.total > 0 ? "None of it is late" : "Nothing is waiting", onClick: () => go("loads") })}
               <div className="wrap"><button className={now.length || mustSetup ? "" : "main"} onClick={() => go("calc")}>Check a load before you take it</button><button onClick={() => setOpen({ form: "load" })}>Book a load</button></div>
               {next.length > 0 && <><h2>Next loads</h2>{Rows({ list: next })}</>}
             </>}
           </section>
-          <section className="stack">{owedNow().total > 0 && MoneyCard()}<Attention /></section>
+          <Attention />
         </div>
       </>
     );
@@ -185,11 +190,11 @@ export default function loadPages(x) {
   // ── Loads ──
   const Loads = () => {
     const l = p.subScreen && byId(p.subScreen); if (l) return Load(l);
-    const newest = [...loads].sort((a, b) => deliveredOn(b).localeCompare(deliveredOn(a)));
+    const owed = owedNow(), newest = [...loads].sort((a, b) => deliveredOn(b).localeCompare(deliveredOn(a)));
     const groups = [["Working on", [...newest].reverse().filter((l) => step(l) < 4)], ["Ready to bill", newest.filter((l) => [4, 5].includes(step(l)))], ["Waiting for payment", newest.filter((l) => step(l) === 6).sort((a, b) => bill(b).late - bill(a).late)], ["Paid", newest.filter((l) => step(l) === 7).slice(0, 60)]].filter(([, g]) => g.length);
     return (
       <>
-        <div className="row"><h1>Loads</h1><button onClick={() => setOpen({ form: "load" })}>Book a load</button></div>
+        <Hero title="Loads" side={<button onClick={() => setOpen({ form: "load" })}>Book a load</button>} big={owed.total > 0 ? fromCents(Math.round(owed.total / 100) * 100) : null} sub={owed.total > 0 ? `Brokers owe you${owed.late > 0 ? `, ${fromCents(owed.late)} is late` : ""}` : "From booked to paid"} />
         <button className="main" onClick={() => go("calc")}>Check a load before you take it</button>
         {!groups.length && <p className="dim">No loads yet. A load you book shows here until the broker has paid.</p>}
         <div className="grid">{groups.map(([title, g]) => <section className="stack" key={title}><h2>{title}</h2>{Rows({ list: g })}</section>)}</div>
@@ -201,8 +206,7 @@ export default function loadPages(x) {
     const times = [["Pick up", l.date, l.pickupTime], [1], [2], ["Deliver", l.toDate, l.toTime], [3], [4]];
     return (
       <>
-        <div><button onClick={() => go("loads")}>‹ Loads</button></div>
-        <div className="row"><div><h1>{place(l)}</h1><p className="dim">{[STEPS[n], l.broker, l.ref && `load ${l.ref}`].filter(Boolean).join(", ")}</p></div><button onClick={() => setOpen({ form: "load", id: l.id })}>Edit</button></div>
+        <Hero back={<div className="row"><button onClick={() => go("loads")}>‹ Loads</button><button onClick={() => setOpen({ form: "load", id: l.id })}>Edit</button></div>} title={place(l)} sub={[STEPS[n], l.broker, l.ref && `load ${l.ref}`].filter(Boolean).join(", ")} />
         {b?.late > 0 && <p className="bad">{fromCents(b.owed)} is {s_(b.late, "day")} late.</p>}
         {(n === 1 || n === 3) && <Waiting load={l} where={n === 1 ? "pickup" : "delivery"} />}
         <div className="wrap">{Next(l)}{n === 6 && <button onClick={() => setOpen({ form: "sharebill", id: l.id })}>Share the bill</button>}{tel(l) && <a className="btn" href={`tel:${tel(l)}`}>Call the broker</a>}</div>
@@ -241,8 +245,8 @@ export default function loadPages(x) {
     const missing = sum((y) => (y.b?.paid ? Math.max(0, y.s.total - y.b.got) : 0)), stats = brokerStats(loads.filter((l) => step(l) >= 4), invoices, revenue);
     return (
       <>
-        <div><button onClick={() => go("money")}>‹ Money</button></div>
-        <div className="day"><button aria-label="Month before" onClick={() => go("check", String(back + 1))}>‹</button><h1>{["This month", "Last month"][back] || fmt(w.start, { month: "long", year: "numeric" })}</h1><button aria-label="Month after" disabled={!back} onClick={() => go("check", String(back - 1))}>›</button></div>
+        <Hero back={<div><button onClick={() => go("money")}>‹ Money</button></div>} big={fromCents(Math.round(total / 100) * 100)} sub="Brokers should pay">
+        <div className="day"><button aria-label="Month before" onClick={() => go("check", String(back + 1))}>‹</button><h1>{["This month", "Last month"][back] || fmt(w.start, { month: "long", year: "numeric" })}</h1><button aria-label="Month after" disabled={!back} onClick={() => go("check", String(back - 1))}>›</button></div></Hero>
         <p className="dim">Broker pay check, {s_(list.length, "load")} delivered {fmt(w.start)} to {fmt(w.end)}.</p>
         <div className="two">
           <section className="stack">

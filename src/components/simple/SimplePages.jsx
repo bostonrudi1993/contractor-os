@@ -4,9 +4,11 @@ import { isoDate, parseDay, daysUntil } from "../../dates.js";
 import { isLinkedExpense } from "../../money.js";
 import { filingStatus } from "../../filings.js";
 import { merge } from "../../merge.js";
-import { addDays, cents, leftOn, money as fromCents, paysByStop, planOf, planText } from "../../paySheet.js";
+import { DEFAULT_WEEK_START, addDays, cents, leftOn, money as fromCents, paysByStop, personWeek, planOf, planText, weekStartOf } from "../../paySheet.js";
 import { runOf, setCrew, setRun, lastCrewDay, copyCrews, keptPay, syncPayDays, truckMiles, nextService, renameIn, papersOf, setPapers } from "../../crew.js";
 import { Icon, Text, Num, Choice, Sheet } from "./ui.jsx";
+import { Bars, Face, Fleet, Hero, Tiles, Truck as TruckPicture, Warn, attentionTile } from "./Dash.jsx";
+import { crewOwed, moneyBars, moneyByDay } from "../../week.js";
 import { STANDBY, drives, withHelp } from "../../routeDay.js";
 import routePages from "./RoutePages.jsx";
 import LoginCard from "./LoginCard.jsx";
@@ -51,6 +53,9 @@ const MORE_OTR = MORE.map(([title, list]) => [title, title === "Work" ? [
   ["brokers", "Brokers", "Ratings, notes and who to avoid"], ["contacts", "Phone book", "Shops, insurance and others"], ["analyze", "AI load review", "A second opinion on a load"], ["deadmiles", "Empty miles", "Your older empty miles log"], ["dispatch", "Run history", "Every load and run"],
 ] : list]);
 export const SIMPLE_NAMES = Object.fromEntries([["scorecard", "Scorecard"], ...[...MORE, ...MORE_OTR, ...MORE_USPS, ...MORE_FEDEX].flatMap(([, l]) => l.map(([id, name]) => [id, name]))]);
+
+// The picture on each tile under More.
+const MORE_ICONS = { damages: "damage", dispatch: "clock", routes: "route", stopprofit: "chart", contracts: "paper", contacts: "phone", payroll: "today", invoices: "in", finance: "money", compliance: "clock", documents: "paper", drivers: "shield", fleet: "repair", reports: "chart", lender: "chart", settings: "settings", users: "people", data: "in", fmcsa: "search", check: "money", driverschedule: "today", score: "star", scorecard: "star", late: "damage", people: "people", boards: "load", brokers: "star", analyze: "spark", deadmiles: "route" };
 
 const TRUCK_PAPERS = [["insuranceExpiry", "Insurance"], ["registration", "Registration"], ["dotInspection", "Inspection"], ["ifta", "Fuel tax (IFTA)"], ["irp", "Plates (IRP)"]];
 const PERSON_PAPERS = [["cdlExpiry", "License"], ["medCardExpiry", "Medical card"], ["mvrDue", "Driving record check"], ["drugTest", "Drug test"], ["annualReview", "Yearly review"]];
@@ -101,6 +106,7 @@ export default function SimplePages(p) {
   const [show, setShow] = useState("all");
   const [open, setOpen] = useState(null); // the panel on screen: { form, ... }
   const [toast, setToast] = useState(null);
+  const [bar, setBar] = useState(null); // the bar tapped in the chart on Money. Empty means the newest.
   const [kept, setKept] = useState([]); // pay days to ask about, after a run was taken off Done
   const pushed = useRef(0);
   useEffect(() => {
@@ -111,6 +117,7 @@ export default function SimplePages(p) {
 
   const D = picked || today;
   const trucks = compliance.trucks;
+  const truckKind = otr ? "semi" : fx || az ? "van" : "box"; // which truck is drawn
   const working = drivers.filter((d) => d.status === "active");
   const person = (id) => drivers.find((d) => eq(d.id, id));
   const logs = { odometer, fuelLog, maintenance };
@@ -231,12 +238,35 @@ export default function SimplePages(p) {
       <button aria-label="Day after" onClick={() => setPicked(addDays(D, 1))}>›</button>
     </div>
   );
+  // ── The dashboard on top of Today ──
+  // Money in for the week of the day on screen. Tapping a bar opens that day. Someone who can't open Money sees the work instead.
+  const startsOn = settings.payWeekStart ?? DEFAULT_WEEK_START, payStart = weekStartOf(today, startsOn);
+  const Top = (work) => {
+    const start = weekStartOf(D, startsOn), days = moneyByDay(revenue, start, today), on = days.findIndex((d) => d.date === D);
+    const sum = days.reduce((n, d) => n + d.in, 0), money = !mustSetup && !locked("money");
+    return (
+      <Hero tour="dash" big={money ? fromCents(Math.round(sum / 100) * 100) : !mustSetup && work ? work.value : null} sub={money ? `Money in ${start === weekStartOf(today, startsOn) ? "this week" : `${fmt(start)} to ${fmt(addDays(start, 6))}`}` : !mustSetup && work?.label}>
+        {otr ? <div className="row"><h1>Today</h1><p>{fmt(today, { weekday: "long", month: "short", day: "numeric" })}</p></div> : dayBar()}
+        {money && sum > 0 && <div className="after"><Bars bars={days.map((d) => ({ ...d, name: fmt(d.date, { weekday: "long" }) }))} on={on} onPick={(i) => setPicked(days[i].date)} /><p>{fmt(D, { weekday: "long" })}: {D > today ? "nothing yet" : `${fromCents(days[on].in)} came in`}</p></div>}
+        {money && !sum && start === payStart && <div className="after"><button onClick={() => setOpen({ form: "in" })}>Add money in</button></div>}
+      </Hero>
+    );
+  };
+  const crewTile = () => {
+    if (locked("payroll")) return null;
+    const o = crewOwed(paySheet, payroll, payStart);
+    return { label: "Crew pay owed", value: fromCents(o.now + o.before), note: o.before > 0 ? `${fromCents(o.before)} is from last week` : "This pay week so far", onClick: () => go("payroll") };
+  };
+  // own = the tiles that only this type of business has
+  const Numbers = (...own) => !mustSetup && <Tiles tiles={[own[0], otr ? null : crewTile(), ...own.slice(1), attentionTile(attention().length)]} />;
   const Attention = () => {
     const list = attention();
+    const rows = (some) => <ul className="li">{some.map((x) => <li key={x.label + x.text}><button onClick={() => go(...x.to)}><span className={`sx-ic ${x.tone}`}><Icon name="damage" /></span><span style={{ flex: 1 }}><strong>{x.label}</strong><span className={x.tone}>{x.text}</span></span></button></li>)}</ul>;
     return (
-      <section className="stack">
+      <section className="stack att" id="sx-attention">
         <h2>{list.length ? "Needs attention" : "Nothing needs attention"}</h2>
-        {list.length > 0 && <ul className="li">{list.map((x) => <li key={x.label + x.text}><button onClick={() => go(...x.to)}><span>{x.label}</span><span className={`r ${x.tone}`}>{x.text}</span></button></li>)}</ul>}
+        {list.length > 0 && rows(list.slice(0, 5))}
+        {list.length > 5 && <details><summary>Show {list.length - 5} more</summary>{rows(list.slice(5))}</details>}
       </section>
     );
   };
@@ -251,17 +281,25 @@ export default function SimplePages(p) {
     const from = !out.length && lastCrewDay(dispatches, D, names_);
     const later = daysUntil(D) > 0;
     const setStatus = (t, rows, status) => changeRuns((x) => setRun(x, D, t.name, { status }), doneText(t.name, rows, status));
+    const finished = out.filter((r) => r.status === "completed"), stops = (list) => list.reduce((n, r) => n + r.stops, 0), all = stops(out);
+    const openClaims = damageClaims.filter(isOpen), claims = openClaims.reduce((n, c) => n + (claimCost(c) || 0), 0);
     return (
       <>
-        {dayBar()}
-        <div className="two">
+        {Top({ value: `${finished.length} of ${out.length}`, label: "Trucks done" })}
+        {Setup()}
+        {out.length > 0 && !locked("dispatch") && <Fleet title="On the road" kind={truckKind} words={["Not out", "Out", "Done"]} items={runs.map(({ t, rows, status, stops: n }) => {
+          const state = status === "completed" ? 2 : status === "in_progress" || status === "issue" ? 1 : 0;
+          return { id: t.id, name: t.name, state, note: !rows.length ? "No crew" : status === "issue" ? "Problem" : [["Not out", "Out", "Done"][state], n > 0 && state > 0 && `${n} ${n === 1 ? "stop" : "stops"}`].filter(Boolean).join(", ") };
+        })} />}
+        {Numbers(out.length > 0 && !locked("dispatch") && (all > 0 ? { label: "Stops finished", value: `${stops(finished)} of ${all}`, part: stops(finished) / all } : { label: "Trucks done", value: `${finished.length} of ${out.length}`, part: finished.length / out.length }),
+          hasDamages && { label: "Open damages", value: claims > 0 ? $(claims) : openClaims.length, note: openClaims.length ? `${openClaims.length} not settled` : "All settled", onClick: () => go("damages") })}
+        <div className={`two ${out.length ? "dash" : ""}`}>
           <section className="stack">
-            {Setup()}
             {locked("dispatch") ? <Locked what="Daily crews" id="dispatch" /> : trucks.length > 0 && working.length > 0 && <p className="dim">{out.length ? `${out.length} ${out.length === 1 ? "truck" : "trucks"}, ${on.size} ${on.size === 1 ? "person" : "people"}, ${out.reduce((s, r) => s + r.stops, 0)} stops` : `Nobody is on a truck ${daysUntil(D) === 0 ? "today" : daysUntil(D) === 1 ? "tomorrow" : "this day"} yet.`}</p>}
             {!locked("dispatch") && <>
               {from && working.length > 0 && <button className="main" onClick={() => changeRuns((x) => copyCrews(x, from, D, names_, working), "Crews copied")}>Same crews as {daysUntil(from) >= -1 && daysUntil(from) <= 1 ? near(from).toLowerCase() : near(from)}</button>}
               <div className="grid board">{runs.map(({ t, rows, status, stops }) => (
-                <article className="card" key={t.id}>
+                <article className="card" key={t.id} id={`run-${t.id}`}>
                   <div className="row"><h3>{t.name}</h3>{rows.length > 0 && <button aria-label={`${t.name}, ${stops} stops, change`} onClick={() => setOpen({ form: "stops", id: t.id, stops })}>{stops ? `${stops} ${stops === 1 ? "stop" : "stops"}` : "Add stops"}</button>}</div>
                   <button className="crew" onClick={() => (working.length ? setOpen({ form: "crew", id: t.id }) : setOpen({ form: "person" }))}>{rows.length ? names([...new Set(rows.map((r) => person(r.driverId)?.name || r.driverName))]) : <span className="dim">Tap to pick the crew</span>}</button>
                   {on.size > 0 && rows.length === 1 && out.some((r) => r.rows.length > 1) && <p className="warn">Only one person on this truck</p>}
@@ -306,20 +344,23 @@ export default function SimplePages(p) {
   const payText = (d) => (otr && d.payType === "per_day" && !(amount(d.payRate) > 0) ? "Not on the pay sheet" : d.payType === "per_mile" && amount(d.payRate) > 0 ? `$${amount(d.payRate)} a mile` : d.payType === "per_day" ? (amount(d.payRate) > 0 ? planText(planOf(d, byStops)) : "No daily pay yet") : byStops && d.payType === "per_stop" && amount(d.payRate) > 0 ? planText(planOf(d, true)) : `Paid ${{ per_mile: "by the mile", per_stop: "by the stop", percentage: "a share", hourly: "by the hour", salary: "a salary" }[d.payType] || "another way"}`);
   const People = () => {
     const here = drivers.filter((d) => d.status !== "terminated"), gone = drivers.filter((d) => d.status === "terminated");
+    const canPay = !locked("payroll"), payDays = Array.from({ length: 7 }, (_, i) => addDays(payStart, i));
     const loose = compliance.drivers.filter((c) => !drivers.some((d) => papersOf(d, compliance.drivers) === c));
     return (
       <>
-        {otr && <div><button onClick={() => go("more")}>‹ More</button></div>}
-        <div className="row"><h1>People</h1><button onClick={() => setOpen({ form: "person" })}>Add a person</button></div>
+        <Hero back={otr && <div><button onClick={() => go("more")}>‹ More</button></div>} title="People" side={<button onClick={() => setOpen({ form: "person" })}>Add a person</button>}
+          big={!here.length ? null : canPay && !otr ? crewTile().value : here.length} sub={!here.length ? null : canPay && !otr ? `Crew pay owed. ${crewTile().note}.` : here.length === 1 ? "Person" : "People"} />
         {rt && here.length > 0 && <div className="seg" style={{ maxWidth: 320 }}>{[[null, "List"], ["week", "Week"]].map(([id, text]) => <button key={text} aria-pressed={(subScreen === "week" ? "week" : null) === id} onClick={() => go("people", id)}>{text}</button>)}</div>}
         {!here.length && <p className="dim">Nobody yet. Add the people who {rt || otr ? "drive for you" : "drive and help on your trucks"}.</p>}
         {rt && subScreen === "week" ? special.Week() : <><div className="grid">{here.map((d) => {
           const owes = owesOf(d.id).reduce((s, x) => s + x.left, 0);
+          const pay = canPay && personWeek(paySheet, payroll, d.id, payStart), worked = pay ? pay.rows.filter((r) => r.type === "day").map((r) => r.date) : [], due_ = pay ? pay.due.send : 0;
           return (
             <button key={d.id} className="card" onClick={() => go("people", String(d.id))}>
-              <span className="row"><span><strong>{d.name}</strong><span className="dim">{jobOf(d)}, {payText(d)}</span></span><span className="dim">{d.phone}</span></span>
+              <span className="row"><Face name={d.name} on={worked.includes(today)} /><span style={{ flex: 1 }}><strong>{d.name}</strong><span className="dim">{jobOf(d)}, {payText(d)}</span></span>{due_ > 0 ? <span className="num r24">{fromCents(due_)}</span> : pay?.settled && <span className="ok">Paid</span>}</span>
+              {worked.length > 0 && <span className="sx-days" role="img" aria-label={`Worked ${names(worked.map((day) => fmt(day, { weekday: "long" })))} this pay week`}>{payDays.map((day) => <span key={day}>{fmt(day, { weekday: "short" })}<b className={worked.includes(day) ? "on" : ""}>{worked.includes(day) && <Icon name="check" />}</b></span>)}</span>}
               {d.status === "on_leave" && <span className="dim">On leave</span>}
-              {personPapers(d).filter((x) => due(x.date).soon).map((x) => <span key={x.k} className={due(x.date).tone}>{x.label}: {due(x.date).text.toLowerCase().replace(/expired (\w)/, (m, c) => `expired ${c.toUpperCase()}`)}</span>)}
+              {personPapers(d).some((x) => due(x.date).soon) && <span className="wrap">{personPapers(d).filter((x) => due(x.date).soon).map((x) => <Warn key={x.k} tone={due(x.date).tone}>{x.label}: {due(x.date).text.toLowerCase().replace(/expired (\w)/, (m, c) => `expired ${c.toUpperCase()}`)}</Warn>)}</span>}
               {owes > 0 && <span className="dim">Owes {fromCents(owes)}</span>}
             </button>
           );
@@ -336,8 +377,7 @@ export default function SimplePages(p) {
     const tel = (d.phone || "").replace(/[^\d+]/g, "");
     return (
       <>
-        <div><button onClick={() => go("people")}>‹ People</button></div>
-        <div className="row"><div><h1>{d.name}</h1><p className="dim">{jobOf(d)}, {payText(d)}{d.status === "terminated" ? ", no longer works here" : ""}</p></div><button onClick={() => setOpen({ form: "person", id: d.id })}>Edit</button></div>
+        <Hero back={<div className="row"><button onClick={() => go("people")}>‹ People</button><button onClick={() => setOpen({ form: "person", id: d.id })}>Edit</button></div>} title={d.name} sub={`${jobOf(d)}, ${payText(d)}${d.status === "terminated" ? ", no longer works here" : ""}`} />
         <div className="wrap">{tel ? <a className="btn main" href={`tel:${tel}`}>Call {d.phone}</a> : <button onClick={() => setOpen({ form: "person", id: d.id })}>Add a phone number</button>}{!locked("payroll") && <button onClick={() => setOpen({ form: "advance", person: d.id })}>Give an advance</button>}</div>
         <div className="two">
           <section className="stack"><h2>Last 7 days</h2><ul className="li">{week.map(([day, on]) => <li key={day}><div className="in"><span>{near(day)}</span><span className={on.length || worked(day) ? "" : "dim"}>{on.length ? on.join(", ") : worked(day) ? "Worked" : "Off"}</span></div></li>)}</ul></section>
@@ -360,33 +400,37 @@ export default function SimplePages(p) {
     setOpen({ form: "truck" });
   };
   const truckText = (t) => [t.nickname && `“${t.nickname}”`, t.year, t.make, t.plate].filter(Boolean).join(" ");
-  const Trucks = () => (
-    <>
-      <div className="row"><h1>{vans("Trucks")}</h1><button onClick={addTruck}>{vans("Add a truck")}</button></div>
+  const Trucks = () => {
+    const look = trucks.filter((t) => service(t).soon || truckPapers(t).some((x) => due(x.date).soon)).length;
+    const month = (r) => r.date && daysUntil(r.date) <= 0 && daysUntil(r.date) > -30;
+    const costs = [...fuelLog.filter(month).map((f) => f.totalCost), ...maintenance.filter(month).map((m) => m.cost)].reduce((n, x) => n + amount(x), 0);
+    return (<>
+      <Hero title={vans("Trucks")} side={<button onClick={addTruck}>{vans("Add a truck")}</button>} small big={!trucks.length ? null : look ? `${look} ${look === 1 ? "needs" : "need"} a look` : "All in good shape"}
+        sub={trucks.length > 0 && (costs > 0 ? `${$(costs)} on fuel and repairs in the last 30 days` : vans(`${trucks.length} ${trucks.length === 1 ? "truck" : "trucks"}`))} />
       {!trucks.length && <p className="dim">{vans("No trucks yet.")} Add one to track its miles, papers and costs.</p>}
       <div className="grid">{trucks.map((t) => {
-        const s = service(t);
+        const s = service(t), soon = truckPapers(t).filter((x) => due(x.date).soon);
         return (
           <article key={t.id} className="card">
             <button className="open" aria-label={`Open ${t.name}`} onClick={() => go("trucks", String(t.id))}>
+              <span className="sx-scene"><TruckPicture kind={truckKind} /></span>
               <span className="row"><span><strong>{t.name}</strong><span className="dim">{truckText(t)}</span></span><span className="num r24">{s.now != null ? `${miles(s.now)} mi` : ""}</span></span>
               <Meter s={s} /><span className={s.soon ? "warn" : "dim"}>{s.text}</span>
-              {truckPapers(t).filter((x) => due(x.date).soon).map((x) => <span key={x.k} className={due(x.date).tone}>{x.label}: {due(x.date).text.replace(/^E/, "e")}</span>)}
+              <span className="wrap">{soon.map((x) => <Warn key={x.k} tone={due(x.date).tone}>{x.label}: {due(x.date).text.replace(/^E/, "e")}</Warn>)}{!soon.length && truckPapers(t).every((x) => x.date) && <Warn tone="ok">Papers are good</Warn>}</span>
             </button>
             <button onClick={() => setOpen({ form: "miles", id: t.id })}>{s.now != null ? "Update miles" : "Add miles"}</button>
           </article>
         );
       })}</div>
-    </>
-  );
+    </>);
+  };
   const Truck = ({ t }) => {
     const s = service(t);
     const list = [...fuelLog.filter((f) => f.truckName === t.name).map(fuelRow), ...maintenance.filter((m) => m.truckName === t.name).map(repairRow)].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
     const sum = (kind) => list.filter((x) => x.kind === kind && x.date && daysUntil(x.date) > -30).reduce((n, x) => n + x.amount, 0);
     return (
       <>
-        <div><button onClick={() => go("trucks")}>‹ {vans("Trucks")}</button></div>
-        <div className="row"><div><h1>{t.name}</h1><p className="dim">{truckText(t)}</p></div><button onClick={() => setOpen({ form: "truck", id: t.id })}>Edit</button></div>
+        <Hero back={<div className="row"><button onClick={() => go("trucks")}>‹ {vans("Trucks")}</button><button onClick={() => setOpen({ form: "truck", id: t.id })}>Edit</button></div>} title={t.name} sub={truckText(t)} />
         <div className="wrap"><button className="main" onClick={() => setOpen({ form: "fuel", truck: t.name })}>Log fuel</button><button onClick={() => setOpen({ form: "repair", truck: t.name })}>Log a repair</button><button onClick={() => setOpen({ form: "miles", id: t.id })}>Update miles</button></div>
         <div className="two">
           <section className="stack">
@@ -409,15 +453,19 @@ export default function SimplePages(p) {
     const cats = ["Pay", "Fuel", "Repairs", "Other"].map((k) => [k, add(outs.filter((e) => kind(e.category) === k))]).sort((a, b) => b[1] - a[1]);
     const came = add(ins), went = add(outs), net = came - went;
     const list = [...(show === "out" ? [] : ins.map(inRow)), ...(show === "in" ? [] : outs.map(outRow))].sort((a, b) => b.date.localeCompare(a.date));
+    const bars = moneyBars(ins, outs, range, today), on = bar ?? bars.length - 1;
     const waiting = invoices.filter((i) => ["open", "partial"].includes(i.status));
     return (
       <>
-        <div className="row"><h1>Money</h1><div className="seg" style={{ width: 250 }}>{[[7, "7 days"], [30, "30 days"], [365, "Year"]].map(([n, text]) => <button key={n} aria-pressed={range === n} onClick={() => setRange(n)}>{text}</button>)}</div></div>
+        <Hero title="Money" big={fromCents(Math.round(net) * 100)} sub={`${net < 0 ? "Short" : "Left over"} in the last ${range === 365 ? "year" : `${range} days`}`}>
+          <div className="seg">{[[7, "7 days"], [30, "30 days"], [365, "Year"]].map(([n, text]) => <button key={n} aria-pressed={range === n} onClick={() => { setRange(n); setBar(null); }}>{text}</button>)}</div>
+          {came + went > 0 && <div className="after"><Bars bars={bars} on={on} onPick={setBar} /><p>{bars[on].name}: {fromCents(bars[on].in)} came in, {fromCents(bars[on].out)} went out</p></div>}
+        </Hero>
         <div className="two">
           <section className="stack">
-            <div className="card"><p className="dim">{net < 0 ? "Short" : "Left over"} in the last {range === 365 ? "year" : `${range} days`}</p><div className={`num huge ${net < 0 ? "bad" : ""}`}>{$(net)}</div><p>{$(came)} came in, {$(went)} went out</p></div>
+            <Tiles tiles={[{ label: <><i className="sx-dot in" />Came in</>, key: "in", value: $(came) }, { label: <><i className="sx-dot" />Went out</>, key: "out", value: $(went) }]} />
             {special?.MoneyCard()}
-            {went > 0 && <div className="card"><h2>Where it went</h2><div className="bars">{cats.flatMap(([k, n]) => [<span key={k}>{k}</span>, <div key={k + 1} className="meter"><i style={{ width: `${(n / went) * 100}%` }} /></div>, <span key={k + 2}>{$(n)}</span>])}</div></div>}
+            {went > 0 && <div className="card"><h2>Where it went</h2><div className="bars">{cats.flatMap(([k, n]) => [<span key={k}>{k}</span>, <div key={k + 1} className="meter"><i style={{ width: `${(n / cats[0][1]) * 100}%` }} /></div>, <span className="num r24" key={k + 2}>{$(n)}</span>])}</div></div>}
             {!locked("payroll") && <button onClick={() => go("payroll")}>Open the weekly pay sheet</button>}
             {waiting.length > 0 && !otr && !locked("invoices") && <button onClick={() => go("invoices")}>{waiting.length} unpaid {waiting.length === 1 ? "invoice" : "invoices"}, {$(add(waiting))}</button>}
           </section>
@@ -436,8 +484,7 @@ export default function SimplePages(p) {
     const now = damageClaims.filter(isOpen), past = damageClaims.filter((c) => !isOpen(c));
     return (
       <>
-        <div className="row"><h1>Damages</h1><button className="main" onClick={() => setOpen({ form: "damage" })}>Report damage</button></div>
-        <p className="dim">{now.length ? `${now.length} open, ${$(now.reduce((s, c) => s + (claimCost(c) || 0), 0))} so far` : "Nothing open"}</p>
+        <Hero title="Damages" side={<button className="main" onClick={() => setOpen({ form: "damage" })}>Report damage</button>} big={now.length ? $(now.reduce((s, c) => s + (claimCost(c) || 0), 0)) : null} sub={now.length ? `${now.length} not settled` : "Nothing open"} />
         {now.length > 0 && <ul className="li">{now.map((c) => <Claim key={c.id} c={c} />)}</ul>}
         {past.length > 0 && <><h2>Settled</h2><ul className="li">{past.map((c) => <Claim key={c.id} c={c} />)}</ul></>}
       </>
@@ -447,11 +494,11 @@ export default function SimplePages(p) {
   // ── More ──
   const More = () => (
     <>
-      <h1>More</h1>
+      <Hero title="More" />
       <div className="grid">{(otr ? MORE_OTR : us ? MORE_USPS : az ? MORE_AMAZON : fx ? MORE_FEDEX : MORE).map(([title, list]) => (
-        <section className="stack" key={title}><h2>{title}</h2><ul className="li">{list.filter(([id]) => !p.hidden(id)).map(([id, name, text]) => (
-          <li key={id}><button className="chev" onClick={() => (locked(id) ? p.onLocked(id) : go(id))}><span style={{ flex: 1 }}><strong>{name}</strong><span className="dim">{locked(id) ? "Not in your plan yet" : text}</span></span></button></li>
-        ))}</ul></section>
+        <section className="stack" key={title}><h2>{title}</h2><div className="sx-menu">{list.filter(([id]) => !p.hidden(id)).map(([id, name, text]) => (
+          <button className="card" key={id} onClick={() => (locked(id) ? p.onLocked(id) : go(id))}><span className="sx-ic"><Icon name={MORE_ICONS[id] || "paper"} /></span><span><strong>{name}</strong><span className="dim">{locked(id) ? "Not in your plan yet" : text}</span></span></button>
+        ))}</div></section>
       ))}</div>
       <div className="wrap"><button className="sx-phone" onClick={() => p.setTour(true)}>Show me around</button>{p.onSwitchType && <button onClick={p.onSwitchType}>Switch business type</button>}<button onClick={() => p.signOut()}>Sign out</button></div>
     </>
@@ -668,7 +715,7 @@ export default function SimplePages(p) {
     return null;
   };
 
-  const special = !rt && !otr ? null : (otr ? loadPages : routePages)({ p, D, today, drivers, working, trucks, eq, names, near, fmt, go, locked, open, setOpen, close, say, change, changeRuns, doneText, newId, dayBar, Setup, mustSetup, Attention, Locked, addTruck, paidOnStops, Photo, shrink });
+  const special = !rt && !otr ? null : (otr ? loadPages : routePages)({ p, D, today, drivers, working, trucks, eq, names, near, fmt, go, locked, open, setOpen, close, say, change, changeRuns, doneText, newId, dayBar, Top, Numbers, truckKind, Setup, mustSetup, Attention, Locked, addTruck, paidOnStops, Photo, shrink });
   const page = SIMPLE_PAGES[screen];
   const tab = screen === "calc" ? "loads" : otr && screen === "people" ? "more" : screen === "check" ? "money" : screen === "damages" || screen === "score" || screen === "late" || !page ? "more" : screen;
   const body = () => {
@@ -690,8 +737,8 @@ export default function SimplePages(p) {
     <div className={`sx-shell ${fx ? "sx-fedex" : az ? "sx-amazon" : us ? "sx-usps" : ""}`}>
       {page && !locked(screen) ? <main className="sx sx-page">{body()}</main> : (
         <>
-          <div className="sx"><div className="sx-back"><button onClick={() => go("more")}>‹ More</button><strong>{SIMPLE_NAMES[screen] || ""}</strong></div></div>
-          {children}
+          <div className="sx"><div className="sx-back"><button onClick={() => go("more")}>‹ More</button><h1>{SIMPLE_NAMES[screen] || ""}</h1></div></div>
+          <div className="sx-old">{children}</div>
         </>
       )}
       <div className="sx">
@@ -702,7 +749,7 @@ export default function SimplePages(p) {
         {page && !locked(screen) && <button className="main sx-add" data-tour="add" onClick={() => setOpen({ form: "add" })}><Icon name="add" />Add</button>}
         {toast && <div className="sx-toast" role="status"><span>{toast.text}</span>{toast.undo && <button onClick={() => { toast.undo(); setToast(null); }}>Undo</button>}</div>}
         {open && Forms()}
-        {p.tour && <PhoneTour steps={tourSteps({ segment: p.segment, locked, vans, nextStep: showSetup && nextStep })} go={go} onClose={(start) => { p.setTour(false); if (start && nextStep) openStep(nextStep); }} onNoMenu={() => p.setTour(false, false)} />}
+        {p.tour && <PhoneTour steps={tourSteps({ segment: p.segment, locked, vans, nextStep: showSetup && nextStep, empty: mustSetup })} go={go} onClose={(start) => { p.setTour(false); if (start && nextStep) openStep(nextStep); }} onNoMenu={() => p.setTour(false, false)} />}
         {kept.length > 0 && <KeptPay rows={kept} near={near} onClose={() => setKept([])} onRemove={(ids) => change({ paySheet: (s) => s.filter((r) => !ids.includes(r.id)) }, "Removed from the pay sheet")} />}
       </div>
     </div>

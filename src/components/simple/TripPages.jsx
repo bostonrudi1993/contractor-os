@@ -3,6 +3,7 @@ import { addDays, money as fromCents, cents } from "../../paySheet.js";
 import { canWork, drives, freeOn, isOut, runOn } from "../../routeDay.js";
 import { LATE_AFTER, addExtra, between, extrasIn, fillTrips, isExtra, isLate, lateBy, lateText, lateTrips, onTime, setTrip, tripCallOut, tripsOn } from "../../tripDay.js";
 import { Choice, Num, Sheet, Text } from "./ui.jsx";
+import { Fleet, Hero } from "./Dash.jsx";
 
 // What only USPS mail contractors have: Today is a list of timed trips, and there is a page for late trips.
 // RoutePages.jsx does the week view and the pay check, and passes its shared pieces in as x.
@@ -12,7 +13,7 @@ const WHY = [["usps", "USPS"], ["us", "Us"], ["road", "Weather or traffic"]];
 const whole = (n) => n == null || (n >= 0 && n % 1 === 0);
 
 export default function tripPages(x) {
-  const { p, D, today, drivers, working, trucks, eq, names, near, go, locked, setOpen, close, change, changeRuns, doneText, newId, dayBar, Setup, Attention, Locked, Photo, shrink, days, person, clock, low, s_, paidOnStops } = x;
+  const { p, D, today, drivers, working, trucks, eq, names, near, go, locked, setOpen, close, change, changeRuns, doneText, newId, Top, Numbers, truckKind, Setup, Attention, Locked, Photo, shrink, days, person, clock, low, s_, paidOnStops } = x;
   const { routes, dispatches, calloutLog } = p;
   const byId = (id) => dispatches.find((d) => d.id === id);
   const later = daysUntil(D) > 0;
@@ -25,12 +26,18 @@ export default function tripPages(x) {
     const loose = dispatches.filter((d) => d.date === D && d.status !== "cancelled" && !d.routeName);
     const fill = (l) => fillTrips(l, D, routes, drivers, days), canFill = need.length > 0 && fill(dispatches).filter((d) => d.date === D && d.driverId).length > dispatches.filter((d) => d.date === D && d.driverId).length;
     const late = list.filter((t) => t.run && isLate(t.run)).length, miles = list.reduce((n, t) => n + (parseInt(t.miles) || 0), 0);
+    const arrived = list.filter((t) => t.run?.arrived).length, busy = on > 0 && !locked("dispatch"), month = onTime(dispatches, addDays(today, -30));
     return (
       <>
-        {dayBar()}
-        <div className="two">
+        {Top({ value: `${arrived} of ${list.length}`, label: "Trips arrived" })}
+        {Setup()}
+        {busy && <Fleet title="Trips" kind={truckKind} words={["Not left", "On the way", "Arrived"]} items={list.map((t) => {
+          const state = !t.run?.driverId ? -1 : t.run.arrived ? 2 : t.run.left ? 1 : 0;
+          return { id: t.name, name: t.name, state, note: state < 0 ? "Needs a driver" : isLate(t.run) ? `${lateText(lateBy(t.run))} late` : ["Not left", "On the way", "Arrived"][state] };
+        })} />}
+        {Numbers(busy && { label: "Trips arrived", value: `${arrived} of ${list.length}`, part: arrived / list.length }, !locked("late") && month.all > 0 && { label: "Late trips", value: month.late, note: "In the last 30 days", onClick: () => go("late") })}
+        <div className={`two ${busy ? "dash" : ""}`}>
           <section className="stack">
-            {Setup()}
             {locked("dispatch") ? <Locked what="Daily trips" id="dispatch" /> : routes.length > 0 && working.length > 0 && <p className="dim">{list.length ? `${s_(list.length, "trip")}, ${s_(miles, "mile")}, ${late} late` : `No trips run ${low(near(D))}.`}</p>}
             {!locked("dispatch") && <>
               {on > 0 && need.length > 0 && <p className="bad">{s_(need.length, "trip")} {need.length === 1 ? "needs" : "need"} a driver. {free.length ? `Free: ${names(free.map((d) => d.name))}` : "Everyone has a trip already."}</p>}
@@ -50,7 +57,7 @@ export default function tripPages(x) {
   const Trip = (t, busy) => {
     const run = t.run, late = run ? lateBy(run) : 0, isIt = run && isLate(run), who = run?.driverId && (person(run.driverId)?.name || run.driverName);
     return (
-      <article className="card" key={t.name}>
+      <article className="card" key={t.name} id={`run-${t.name}`}>
         <div className="row"><h3>{t.name}{run && isExtra(run) && `, ${fromCents(cents(run.extra))}`}</h3><span className={isIt ? "bad" : run?.arrived ? "ok" : "dim"}>{isIt ? `${lateText(late)} late` : run?.arrived ? "On time" : run?.left ? "On the road" : later ? "" : "Not left yet"}</span></div>
         {place(t) && <p>{place(t)}</p>}
         {(t.leaves || t.arrives) && <div className="kv"><span>Leaves {t.leaves ? clock(t.leaves) : "any time"}</span><span className="dim">{run?.left ? `left ${clock(run.left)}` : ""}</span><span>Arrives {t.arrives ? clock(t.arrives) : "any time"}</span><span className="dim">{run?.arrived ? `arrived ${clock(run.arrived)}` : ""}</span></div>}
@@ -83,9 +90,7 @@ export default function tripPages(x) {
     const state = (d) => (!d.why ? ["Add why", "warn"] : d.askBy && !d.reply ? [`Answer by ${x.fmt(d.askBy)}`, daysUntil(d.askBy) < 0 ? "bad" : "warn"] : d.why === "usps" && !d.slip ? ["Slip missing", "bad"] : d.reply ? ["Answered", "ok"] : d.slip ? ["Slip saved", "ok"] : ["", "dim"]);
     return (
       <>
-        <div><button onClick={() => go("more")}>‹ More</button></div>
-        <h1>Late trips</h1>
-        <div className="card"><p className="dim">On time in the last 30 days</p><div className="num huge">{n.percent == null ? "–" : `${n.percent}%`}</div><p>{n.all ? `${s_(n.all, "trip")}, ${n.late} late` : "This fills in as you save when trips arrive."}</p></div>
+        <Hero back={<div><button onClick={() => go("more")}>‹ More</button></div>} title="Late trips" big={n.percent == null ? null : `${n.percent}%`} sub={n.all ? `On time in the last 30 days. ${s_(n.all, "trip")}, ${n.late} late.` : "This fills in as you save when trips arrive."} />
         <ul className="li">{list.length ? list.map((d) => { const [text, tone] = state(d); return <li key={d.id}><button onClick={() => setOpen({ form: "late", id: d.id })}><span><strong>{d.routeName}, {lateText(lateBy(d))} late</strong><span className="dim">{near(d.date)}, {{ usps: "USPS caused it", us: "our delay", road: "weather or traffic" }[d.why] || "no reason yet"}</span></span><span className={`r ${tone}`}>{text}</span></button></li>; }) : <li><div className="in dim">No late trips</div></li>}</ul>
         <p className="dim">A trip counts as late when it arrives more than {LATE_AFTER} minutes after its planned time.</p>
       </>
