@@ -57,7 +57,7 @@
 .sx-nav [aria-current]{color:var(--ink)}.sx-nav svg{width:46px;height:28px;padding:2px 11px;border-radius:14px}.sx-nav [aria-current] svg{background:var(--acc);color:#17110a}
 .sx-brand{display:none}
 .sx .sx-add{position:fixed;right:16px;bottom:calc(var(--cos-nav) + 14px);border-radius:28px;min-height:56px;padding:0 22px 0 16px;display:flex;align-items:center;gap:6px;font-size:18px;box-shadow:0 4px 18px #000a;z-index:151}
-.sx-back{display:flex;align-items:center;gap:14px;padding:calc(12px + env(safe-area-inset-top,0px)) 16px 12px;background:var(--acc);color:#17110a;--line:rgba(23,17,10,.5)}.sx .sx-back h1{font-size:28px}
+.sx-back{display:flex;align-items:center;gap:14px;padding:calc(12px + env(safe-area-inset-top,0px)) 16px 12px;background:var(--acc);color:#17110a;--line:rgba(23,17,10,.5)}.sx .sx-back h1{font-size:28px}.sx .sx-back button{flex:none}
 .sx-hero{margin:-18px -16px 6px;padding:calc(16px + env(safe-area-inset-top,0px)) 16px 20px;background:var(--acc);color:#17110a;--line:rgba(23,17,10,.5);--dim:#17110a;display:grid;gap:10px}
 .sx .sx-hero h1{font-size:32px}.sx .sx-hero .day h1{font-size:30px}.sx-hero p{font-weight:500}
 .sx .sx-hero .big{font-size:clamp(68px,25vw,98px);line-height:.95;letter-spacing:-1.5px;margin-top:6px}.sx .sx-hero .long{font-size:clamp(46px,15vw,60px)}
@@ -104,7 +104,7 @@
 .sx .sx-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .sx .photo{width:100%;border-radius:8px;display:block}
 .sx-toast{position:fixed;left:16px;right:16px;bottom:calc(var(--cos-nav) + 84px);max-width:448px;margin:0 auto;background:var(--ink);color:#111;border-radius:10px;padding:6px 6px 6px 16px;display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:56px;z-index:152}
-.sx .sx-toast button{border-color:#999;font-weight:600}
+.sx .sx-toast button{flex:none;border-color:#999;font-weight:600}
 .sx dialog.sx-tour{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border-radius:0;background:none;overflow:hidden}
 .sx dialog.sx-tour::backdrop{background:none}
 .sx-tour-ring{position:fixed;border-radius:10px;outline:3px solid var(--acc);outline-offset:1px;box-shadow:0 0 0 200vmax rgba(0,0,0,.72)}.sx-tour-ring.round{border-radius:28px}

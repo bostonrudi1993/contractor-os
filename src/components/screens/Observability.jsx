@@ -1,3 +1,5 @@
+/** @jsxImportSource react */
+// Only we use this page, so it stays in English (see src/spanish).
 import { useState, useEffect, useCallback } from "react";
 
 // Observability Dashboard — owner-only screen.

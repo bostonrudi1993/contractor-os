@@ -8,6 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 npm run dev       # Start Vite dev server at http://localhost:5173
 npm run build     # Production build → dist/
 npm run preview   # Preview production build locally
+npm run spanish   # List words on the screens that have no Spanish yet
 ```
 
 No test suite is configured.
@@ -73,6 +74,7 @@ src/
   main.jsx                   # React + Clerk provider bootstrap
   freePaySheet.js            # Free pay calculator at /paysheet (page: paysheet.html, no login, no server)
   supabase.js                # Cloud storage helper
+  spanish/                   # Shows the app in Spanish (words.js is the word list)
   config/
     keys.js                  # Storage keys + localStorage helper
     segments.js              # Segment definitions
@@ -104,6 +106,15 @@ const SEGMENTS = { otr, fedex, amazon, lastmile, usps }
 ```
 
 Every segment object has a `features` map (e.g., `loadAnalysis`, `routeProfit`, `brokerScorecard`) that gates which screens appear. A single Clerk organization picks one segment via Settings.
+
+### Spanish
+
+Each person picks English or Español (`LanguageSwitch.jsx`: on the sign-in page, on top of More, and on the driver page). It is saved on the device and on the login (`unsafeMetadata.lang`). Without a choice, a phone set to Spanish starts in Spanish.
+
+- Write pages in plain English and keep them that way. `vite.config.js` sends every piece of a page through `src/spanish/jsx-runtime.js`, which looks the words up in `src/spanish/words.js` just before they are shown. `index.js` there explains it.
+- After you add or change words on a page, run `npm run spanish` and add what it lists to `words.js`. A missing sentence shows in English. Wrap text in `alert()` or `confirm()` with `tr()`.
+- Only what is shown changes. Saved data, exports, printed reports, emails and the bill to a broker stay in English. Never save text read back from the page. An `<option>` without a `value` gets its English words as the value.
+- `<pre>`, `<textarea>` and anything with `translate="no"` are left alone. A file that starts with `/** @jsxImportSource react */` stays in English (the loan report and Observability).
 
 ### Simple pages (every type)
 

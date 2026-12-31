@@ -1,3 +1,4 @@
+import { tr } from "../../spanish/index.js";
 import { isoDate, parseDay } from "../../dates.js";
 // FmcsaLookup screen
 export default function FmcsaLookup(p) {
@@ -137,7 +138,7 @@ export default function FmcsaLookup(p) {
       if(idx >= 0) return prev.map((f,i) => i === idx ? {...f, dueDate: entry.dueDate} : f);
       return [...prev, entry];
     });
-    alert(`${name} added to your Compliance Tracker.`);
+    alert(tr(`${name} added to your Compliance Tracker.`));
   };
 
   // Safety thresholds

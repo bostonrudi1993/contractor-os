@@ -1,3 +1,4 @@
+import { tr } from "../../spanish/index.js";
 import { isoDate } from "../../dates.js";
 // DataBackup screen
 export default function DataBackup(p) {
@@ -140,7 +141,7 @@ export default function DataBackup(p) {
             <div style={{...S.card,marginBottom:24,background:"#0a0f1a",border:"1px solid #1a1a3a"}}>
               <div style={{fontFamily:"'Barlow Condensed',sans-serif",fontSize:18,fontWeight:700,color:"#e8e4d8",marginBottom:4}}>Uploaded Files</div>
               <div style={{fontSize:11,color:"#999",marginBottom:14,lineHeight:1.7}}>{filesStored.length} file{filesStored.length===1?"":"s"} stored. Your records are kept for as long as you use ContractorOS, so you have them for taxes and audits. You only need to remove files you no longer want.</div>
-              <button className="hov" onClick={()=>{if(window.confirm("Permanently delete ALL uploaded files? Document names and all other data are kept. This cannot be undone."))clearFiles();}} style={{...S.btn,background:"#1a0808",border:"1px solid #3a1010",color:"#fca5a5",fontSize:11}}>Delete All Uploaded Files</button>
+              <button className="hov" onClick={()=>{if(window.confirm(tr("Permanently delete ALL uploaded files? Document names and all other data are kept. This cannot be undone.")))clearFiles();}} style={{...S.btn,background:"#1a0808",border:"1px solid #3a1010",color:"#fca5a5",fontSize:11}}>Delete All Uploaded Files</button>
             </div>
             {/* Year-over-year */}
             <div style={{...S.card,marginBottom:24,background:"#0d0d14",border:"1px solid #1a1a2a"}}>
@@ -170,11 +171,11 @@ export default function DataBackup(p) {
                 try {
                   const text = await file.text();
                   const data = JSON.parse(text);
-                  if(!data.version?.includes("ContractorOS")) { alert("This doesn't look like a ContractorOS backup file."); return; }
-                  if(!window.confirm("Restore this backup? This will replace ALL current data. Make sure to export a backup of your current data first.")) return;
+                  if(!data.version?.includes("ContractorOS")) { alert(tr("This doesn't look like a ContractorOS backup file.")); return; }
+                  if(!window.confirm(tr("Restore this backup? This will replace ALL current data. Make sure to export a backup of your current data first."))) return;
                   restore(data);
-                  alert("✓ Backup restored successfully! Your data has been updated.");
-                } catch(err) { alert("Failed to read backup file. Make sure it's a valid ContractorOS JSON export."); }
+                  alert(tr("✓ Backup restored successfully! Your data has been updated."));
+                } catch(err) { alert(tr("Failed to read backup file. Make sure it's a valid ContractorOS JSON export.")); }
                 e.target.value = "";
               }} style={{...S.input,padding:"8px 14px",cursor:"pointer"}}/>
               <div style={{marginTop:8,fontSize:10,color:"#3a3a6a",lineHeight:1.7}}>⚠ Restoring a backup replaces all current data. Always export a fresh backup before restoring.</div>
@@ -205,7 +206,7 @@ export default function DataBackup(p) {
             <div style={{...S.card,background:"#1a0808",border:"1px solid #3a1010"}}>
               <div style={{fontFamily:"'Barlow Condensed',sans-serif",fontSize:18,fontWeight:700,color:"#e8e4d8",marginBottom:4}}>⚠ Danger Zone</div>
               <div style={{fontSize:11,color:"#7a4040",marginBottom:14,lineHeight:1.7}}>Permanently deletes all of this company's saved data, for everyone in the company. <strong>Download a backup first.</strong> Cannot be undone.</div>
-              <button onClick={()=>{if(window.confirm("Delete ALL ContractorOS data? This cannot be undone. Have you downloaded a backup?")){p.clearAllData();}}} style={{...S.danger,fontSize:11,padding:"8px 16px"}}>Clear All Data</button>
+              <button onClick={()=>{if(window.confirm(tr("Delete ALL ContractorOS data? This cannot be undone. Have you downloaded a backup?"))){p.clearAllData();}}} style={{...S.danger,fontSize:11,padding:"8px 16px"}}>Clear All Data</button>
             </div>
           </div>
         </div>

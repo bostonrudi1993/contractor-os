@@ -1,3 +1,5 @@
+/** @jsxImportSource react */
+// A bank reads this report, so this page stays in English (see src/spanish).
 import { isoDate, parseDay, daysSince, daysUntil } from "../../dates.js";
 import { useState } from "react";
 import { debtCoverage, lastMonthKeys } from "../../money.js";
