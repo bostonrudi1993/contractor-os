@@ -1,3 +1,4 @@
+import { tr } from "../../spanish/index.js";
 // Reports screen
 export default function Reports(p) {
   const {
@@ -164,9 +165,9 @@ export default function Reports(p) {
                         try {
                           const res = await p.authedFetch("/api/sendreminder",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({orgId:p.organization?.id,alertEmail,companyName:settings.companyName||"Your Fleet",urgentItems:urgentItems.slice(0,10).map(i=>({label:i.label,days:i.days}))})});
                           const data = await res.json();
-                          if(data.success) alert("✓ Compliance reminder sent to "+alertEmail);
-                          else alert("Email failed: "+(data.error||"Unknown error"));
-                        } catch(e) { alert("Could not send email — check your internet connection"); }
+                          if(data.success) alert(tr("✓ Compliance reminder sent to "+alertEmail));
+                          else alert(tr("Email failed: "+(data.error||"Unknown error")));
+                        } catch(e) { alert(tr("Could not send email — check your internet connection")); }
                       }} style={{...S.btn,fontSize:10,padding:"6px 14px",background:"#22c55e"}}>
                         Send Email Alert Now ({urgentItems.length} items)
                       </button>

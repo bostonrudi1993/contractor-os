@@ -6,11 +6,13 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "spanish": "node scripts/spanish.mjs"
   },
   "dependencies": {
     "@clerk/backend": "^3.29.0",
     "@clerk/clerk-react": "^5.61.8",
+    "@clerk/localizations": "^3.37.11",
     "@supabase/supabase-js": "^2.106.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

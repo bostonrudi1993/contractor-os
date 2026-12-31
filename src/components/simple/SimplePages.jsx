@@ -6,6 +6,8 @@ import { filingStatus } from "../../filings.js";
 import { merge } from "../../merge.js";
 import { DEFAULT_WEEK_START, addDays, cents, leftOn, money as fromCents, paysByStop, personWeek, planOf, planText, weekStartOf } from "../../paySheet.js";
 import { runOf, setCrew, setRun, lastCrewDay, copyCrews, keptPay, syncPayDays, truckMiles, nextService, renameIn, papersOf, setPapers } from "../../crew.js";
+import { tr } from "../../spanish/index.js";
+import LanguageSwitch from "../shared/LanguageSwitch.jsx";
 import { Icon, Text, Num, Choice, Sheet } from "./ui.jsx";
 import { Bars, Face, Fleet, Hero, Tiles, Truck as TruckPicture, Warn, attentionTile } from "./Dash.jsx";
 import { crewOwed, moneyBars, moneyByDay } from "../../week.js";
@@ -67,7 +69,7 @@ const amount = (x) => parseFloat(x) || 0;
 const $ = (n) => fromCents(cents(n));
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const miles = (n) => n.toLocaleString("en-US");
-const names = (list) => list.join(", ").replace(/, ([^,]*)$/, " and $1");
+const names = (list) => list.join(", ").replace(/, ([^,]*)$/, `${tr(" and ")}$1`);
 const fmt = (d, o = { month: "short", day: "numeric" }) => parseDay(d).toLocaleDateString("en-US", o);
 const near = (d) => (d ? { 0: "Today", 1: "Tomorrow", "-1": "Yesterday" }[daysUntil(d)] || fmt(d, { weekday: "short", month: "short", day: "numeric" }) : "No date");
 const due = (d) => {
@@ -494,7 +496,7 @@ export default function SimplePages(p) {
   // ── More ──
   const More = () => (
     <>
-      <Hero title="More" />
+      <Hero title="More"><LanguageSwitch user={p.user} /></Hero>
       <div className="grid">{(otr ? MORE_OTR : us ? MORE_USPS : az ? MORE_AMAZON : fx ? MORE_FEDEX : MORE).map(([title, list]) => (
         <section className="stack" key={title}><h2>{title}</h2><div className="sx-menu">{list.filter(([id]) => !p.hidden(id)).map(([id, name, text]) => (
           <button className="card" key={id} onClick={() => (locked(id) ? p.onLocked(id) : go(id))}><span className="sx-ic"><Icon name={MORE_ICONS[id] || "paper"} /></span><span><strong>{name}</strong><span className="dim">{locked(id) ? "Not in your plan yet" : text}</span></span></button>

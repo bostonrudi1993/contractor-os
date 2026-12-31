@@ -21,6 +21,8 @@ import { useDataLoader, useDataSaver } from "./hooks/useSupabase.js";
 import { useOnboarding } from "./hooks/useOnboarding.js";
 
 // Shared components
+import { followLogin, tr, useLang } from "./spanish/index.js";
+import LanguageSwitch from "./components/shared/LanguageSwitch.jsx";
 import EditModal from "./components/shared/EditModal.jsx";
 import Nav, { NAV_LABELS as navLabels } from "./components/shared/Nav.jsx";
 import TopBar from "./components/shared/TopBar.jsx";
@@ -309,6 +311,7 @@ function ensureCacheBelongsTo(orgId, userId) {
 
 // ─── AUTH GATE ────────────────────────────────────────────────────────────────
 function AuthGate() {
+  useLang();
   const { isLoaded: userLoaded, isSignedIn, user } = useUser();
   const { organization, isLoaded: orgLoaded } = useOrganization();
   const { userMemberships, isLoaded: listLoaded, setActive } = useOrganizationList({ userMemberships: true });
@@ -347,7 +350,8 @@ function AuthGate() {
         <div style={{fontFamily:"'Barlow Condensed',sans-serif",fontWeight:900,fontSize:32,color:"#e8e4d8",letterSpacing:"0.05em"}}>
           CONTRACTOR<span style={{color:"#f59e0b"}}>OS</span>
         </div>
-        <div style={{fontSize:11,color:"#999",marginTop:4,letterSpacing:"0.15em",textTransform:"uppercase"}}>Fleet Operating System</div>
+        <div style={{fontSize:11,color:"#999",margin:"4px 0 16px",letterSpacing:"0.15em",textTransform:"uppercase"}}>Fleet Operating System</div>
+        <LanguageSwitch dark/>
       </div>
       {authView === "signin"
         ? <SignIn routing="virtual" afterSignInUrl="/app" appearance={{elements:{rootBox:{width:"100%",maxWidth:400}}}}/>
@@ -383,6 +387,7 @@ function AuthGate() {
           <div style={{fontFamily:"'Barlow Condensed',sans-serif",fontWeight:900,fontSize:32,color:"#e8e4d8"}}>
             CONTRACTOR<span style={{color:"#f59e0b"}}>OS</span>
           </div>
+          <div style={{margin:"12px 0"}}><LanguageSwitch user={user} dark/></div>
           <div style={{fontSize:11,color:"#999",marginTop:4}}>Welcome, {user?.firstName || user?.emailAddresses?.[0]?.emailAddress}</div>
         </div>
         <div style={{background:"#141414",border:"1px solid #2a2a2a",borderRadius:10,padding:"28px 32px",maxWidth:420,width:"100%",textAlign:"center"}}>
@@ -395,7 +400,7 @@ function AuthGate() {
               <div style={{fontSize:10,color:"#999",textTransform:"uppercase",letterSpacing:"0.1em",marginBottom:10}}>Your Companies</div>
               {userMemberships.data.map(m=>(
                 <button key={m.organization.id}
-                  onClick={()=>setActive({ organization: m.organization.id }).catch(e=>alert("Could not open that company: " + (e.message || "please try again.")))}
+                  onClick={()=>setActive({ organization: m.organization.id }).catch(e=>alert(tr("Could not open that company: " + (e.message || "please try again."))))}
                   style={{display:"block",width:"100%",background:"#0f0f0f",border:"1px solid #2a2a2a",borderRadius:6,padding:"12px 16px",color:"#e8e4d8",cursor:"pointer",fontFamily:"'Barlow Condensed',sans-serif",fontSize:16,fontWeight:700,marginBottom:8,textAlign:"left"}}>
                   {m.organization.name}
                   <span style={{fontSize:10,color:"#999",fontFamily:"'DM Mono',monospace",fontWeight:400,marginLeft:10}}>{m.role}</span>
@@ -435,8 +440,12 @@ export default AppWithErrorBoundary;
 
 // ─── MAIN APP ─────────────────────────────────────────────────────────────────
 function ContractorOS() {
+  const lang = useLang();
   const { organization, membership } = useOrganization();
   const { user } = useUser();
+  // Use the language this person picked, also on a new device.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if(user) followLogin(user); }, [user?.id]);
   const { signOut: clerkSignOut } = useClerk();
   const { getToken } = useAuth();
   // Clear this browser's cached company data on sign-out so the next person to sign in
@@ -912,7 +921,7 @@ function ContractorOS() {
       if(!r.ok) throw new Error(d.error || `Error ${r.status}`);
       clearLocalCache();
       window.location.reload();
-    } catch(e) { alert("Nothing was deleted: " + e.message); }
+    } catch(e) { alert(tr("Nothing was deleted: " + e.message)); }
   };
 
   // ── Load & save cloud data via hooks ──
@@ -979,7 +988,10 @@ function ContractorOS() {
   const S = mkStyles(accent);
 
   // ── AI — throws on error so callers get the actual Anthropic error message ──
+  // In Spanish the AI answers in Spanish too. What it reads out of a pasted message or a file stays as written.
+  const SPANISH_ANSWER = `\n\nWrite the text for the user in simple Latin American Spanish. Keep JSON keys, grades and verdict values in English, and keep "script" in English, because brokers speak English.`;
   const callAI = async (system, content, json=true, maxTokens=1000) => {
+    if(lang==="es" && [ANALYZE_PROMPT, ROUTE_AI_PROMPT, COMPLIANCE_PROMPT].includes(system)) system += SPANISH_ANSWER;
     const r = await authedFetch("/api/claude", {
       method:"POST",
       body: JSON.stringify({system, prompt:content, max_tokens:maxTokens, orgId: organization?.id}),
@@ -1281,7 +1293,7 @@ function ContractorOS() {
   const applyToSettings = () => {
     if(!fmcsaResult) return;
     setSettings(p=>({...p,companyName:fmcsaResult.legalName||p.companyName}));
-    alert("Company name applied to Settings.");
+    alert(tr("Company name applied to Settings."));
   };
 
   const handleNav = (id, sub=null) => { setPrevScreen(screen); setScreen(id); setSubScreen(sub); setAiResult(null); setAnalyzeStep("paste"); setNavOpen(false); };
@@ -1427,7 +1439,7 @@ function ContractorOS() {
   if(!isStaff){
     if(subscription && !subscription.hasAccess) return <PlanError message="Your company's ContractorOS plan is not active. Ask your company owner to update it." retryLabel="Try again" onRetry={()=>window.location.reload()} signOut={signOut}/>;
     return <DriverHome segment={segment} driver={drivers[0]} dispatches={dispatches} payroll={payroll} hosLog={hosLog}
-      scheduleData={scheduleData} companyName={organization.name} linked={!!membership?.publicMetadata?.driverId}
+      scheduleData={scheduleData} companyName={organization.name} linked={!!membership?.publicMetadata?.driverId} user={user}
       signOut={signOut} fmt$={fmt$} fmtDate={fmtDate}/>;
   }
 
@@ -1605,7 +1617,7 @@ function ContractorOS() {
   }
 
   const screenProps = {
-    seg, accent, S, segment, screen, setScreen, organization, signOut, authedFetch, clearAllData,
+    seg, accent, S, segment, screen, setScreen, organization, user, signOut, authedFetch, clearAllData,
     compliance, drivers, vehicles, maintenance, expenses, revenue, routes, contracts,
     incidents, brokers, loads, users, currentUser, notifications, filings, payroll,
     fuelLog, invoices, odometer, tires, documents, dispatches, contacts, hosLog,

@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ClerkProvider } from '@clerk/clerk-react'
 import App from './App.jsx'
+import { clerkLocalization, firstLang, setLang, useLang } from './spanish/index.js'
 
 const PUBLISHABLE_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
 
@@ -9,10 +10,12 @@ if (!PUBLISHABLE_KEY) {
   throw new Error('Missing VITE_CLERK_PUBLISHABLE_KEY — add it to your .env.local and Vercel environment variables')
 }
 
-createRoot(document.getElementById('root')).render(
-  <StrictMode>
+function Root() {
+  useLang() // draw everything again when the language changes
+  return (
     <ClerkProvider
       publishableKey={PUBLISHABLE_KEY}
+      localization={clerkLocalization()}
       appearance={{
         variables: {
           colorPrimary: '#f59e0b',
@@ -38,5 +41,10 @@ createRoot(document.getElementById('root')).render(
     >
       <App />
     </ClerkProvider>
-  </StrictMode>,
-)
+  )
+}
+
+// Load Spanish first when it is needed, so English doesn't flash by. If it can't load, start in English.
+setLang(firstLang()).catch(() => {}).then(() => {
+  createRoot(document.getElementById('root')).render(<StrictMode><Root /></StrictMode>)
+})

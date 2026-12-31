@@ -1,12 +1,13 @@
 import "../simple/simple.css";
 import { Hero } from "../simple/Dash.jsx";
+import LanguageSwitch from "../shared/LanguageSwitch.jsx";
 
 // The only page a driver sees. Read-only, and it only ever receives that driver's own records:
 // the server leaves out everything else (api/_lib/driverView.js).
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const RUN_STATUS = { assigned: "Assigned", in_progress: "In progress", completed: "Completed", issue: "Issue" };
 
-export default function DriverHome({ segment, driver, linked, dispatches, payroll, hosLog, scheduleData, companyName, signOut, fmt$, fmtDate }) {
+export default function DriverHome({ segment, driver, linked, user, dispatches, payroll, hosLog, scheduleData, companyName, signOut, fmt$, fmtDate }) {
   const newestFirst = (list) => [...list].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
 
   // The schedule is stored by week, then by day number. Turn it into plain dates from today on.
@@ -35,7 +36,7 @@ export default function DriverHome({ segment, driver, linked, dispatches, payrol
       <main className="sx sx-page" style={{ maxWidth: 640 }}>
         <Hero title={driver ? driver.name : companyName} side={<button onClick={() => signOut()}>Sign out</button>} small
           big={next ? (days === 0 ? "You work today" : days === 1 ? "You work tomorrow" : `Next shift ${DAYS[next.date.getDay()]}`) : null}
-          sub={driver && [next?.route, companyName].filter(Boolean).join(", ")} />
+          sub={driver && [next?.route, companyName].filter(Boolean).join(", ")}><LanguageSwitch user={user} /></Hero>
         {!driver ? (
           <div className="card"><p>{linked
             ? "Your driver record was removed or changed. Ask your company owner to link your login again."
