@@ -252,6 +252,7 @@ export default function PaySheet({ accent, byStops, drivers, setDrivers, payroll
   const list = people.map((p) => ({ ...p, rate: p.plan.rate, week: personWeek(paySheet, payroll, p.id, start), debts: debtsOf(paySheet, p.id, dates[6]) }));
   const active = list.filter((p) => p.week.rows.length);
   const unpaid = active.filter((p) => !p.week.settled);
+  const ready = unpaid.filter((p) => p.week.due.net >= 0); // the rest need their deductions lowered first
   const left = unpaid.reduce((sum, p) => sum + p.week.due.send, 0);
 
   // A day at the person's usual rate, not one that was changed.
@@ -279,13 +280,15 @@ export default function PaySheet({ accent, byStops, drivers, setDrivers, payroll
     setPayroll((s) => s.filter((r) => !runs.some((x) => x.id === r.id)));
     setExpenses((s) => s.filter((e) => !runs.some((run) => isLinkedExpense(e, "payroll", run, run.gross))));
   };
-  const markPaid = (p) => {
-    const { run, expense } = makePayRun({ driverId: p.id, name: p.name, payType: p.plan.kind === "stop" ? "per_stop" : "per_day", payRate: p.rate, open: p.week.open, start, today, payroll });
-    const ids = p.week.open.map((r) => r.id);
-    setPayroll((s) => [run, ...s.filter((r) => r.id !== run.id)]);
-    if (expense) setExpenses((s) => [expense, ...s.filter((e) => e.id !== expense.id)]);
-    setPaySheet((s) => s.map((r) => (ids.includes(r.id) ? { ...r, runId: run.id } : r)));
-    say(`${p.name} marked paid`, () => undoPaid([run]));
+  // Marks one person, or several at once, as paid. Everyone still gets their own pay run and expense.
+  const markPaid = (group) => {
+    const made = group.map((p) => makePayRun({ driverId: p.id, name: p.name, payType: p.plan.kind === "stop" ? "per_stop" : "per_day", payRate: p.rate, open: p.week.open, start, today, payroll }));
+    const runs = made.map((m) => m.run), expenses = made.map((m) => m.expense).filter(Boolean);
+    const runOf = Object.fromEntries(group.flatMap((p, i) => p.week.open.map((r) => [r.id, runs[i].id])));
+    setPayroll((s) => [...runs, ...s.filter((r) => !runs.some((x) => x.id === r.id))]);
+    if (expenses.length) setExpenses((s) => [...expenses, ...s.filter((e) => !expenses.some((x) => x.id === e.id))]);
+    setPaySheet((s) => s.map((r) => (r.id in runOf ? { ...r, runId: runOf[r.id] } : r)));
+    say(group.length === 1 ? `${group[0].name} marked paid` : `${group.length} people marked paid`, () => undoPaid(runs));
   };
 
   const savePerson = (p, { name, plan, week: wholeWeek }) => {
@@ -456,7 +459,7 @@ export default function PaySheet({ accent, byStops, drivers, setDrivers, payroll
         ) : (
           <div style={{ display: "flex", gap: 8 }}>
             {due.send > 0 && <button style={{ ...btn, flex: 1 }} onClick={() => copy((due.send / 100).toFixed(2), `Copied ${(due.send / 100).toFixed(2)} for ${p.name}`)}>Copy amount</button>}
-            <button className="ps-main" style={{ ...btn, flex: 1 }} onClick={() => (due.net < 0 ? fit(p) : markPaid(p))}>{due.net < 0 ? "Lower to fit" : due.send > 0 ? "Mark paid" : "Mark done"}</button>
+            <button className="ps-main" style={{ ...btn, flex: 1 }} onClick={() => (due.net < 0 ? fit(p) : markPaid([p]))}>{due.net < 0 ? "Lower to fit" : due.send > 0 ? "Mark paid" : "Mark done"}</button>
           </div>
         )}
       </section>
@@ -490,7 +493,12 @@ export default function PaySheet({ accent, byStops, drivers, setDrivers, payroll
           {listView ? active.map(payCard) : list.map(dayCard)}
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, margin: "14px 0" }}>
-          {listView ? active.length > 0 && <button style={btn} onClick={copyList}>Copy whole list</button> : (
+          {listView ? active.length > 0 && (
+            <>
+              {ready.length > 1 && <button className="ps-main" style={btn} onClick={() => markPaid(ready)}>{ready.length === unpaid.length ? "Mark all paid" : `Mark ${ready.length} people paid`}</button>}
+              <button style={btn} onClick={copyList}>Copy whole list</button>
+            </>
+          ) : (
             <>
               {lastWeek.length > 0 && <button className="ps-main" style={btn} onClick={copyLastWeek}>Same days as last week</button>}
               <button style={btn} onClick={() => setOpen({ form: "person" })}>Add a person</button>
