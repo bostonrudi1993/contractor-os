@@ -67,12 +67,12 @@ export default function routePages(x) {
     return (
       <>
         {Top({ value: `${finished.length} of ${board.length}`, label: "Routes done" })}
-        {Setup()}
         {working_ && <Fleet title="On the road" kind={truckKind} words={["Not out", "Out", "Done"]} items={board.map(({ r, run }) => {
           const state = !run ? -1 : run.status === "completed" ? 2 : run.status === "in_progress" || run.status === "issue" ? 1 : 0, n = parseInt(run?.stops) || 0;
           return { id: r.id, name: r.name, state, note: !run ? "Needs a driver" : run.status === "issue" ? "Problem" : [["Not out", "Out", "Done"][state], n > 0 && state > 0 && s_(n, "stop")].filter(Boolean).join(", ") };
         })} />}
         {Numbers(working_ && (all > 0 ? { label: "Stops finished", value: `${num(done)} of ${num(all)}`, part: done / all } : { label: "Routes done", value: `${finished.length} of ${board.length}`, part: finished.length / board.length }), payTile())}
+        {Setup()}
         <div className={`two ${working_ ? "dash" : ""}`}>
           <section className="stack">
             {locked("dispatch") ? <Locked what="Daily routes" id="dispatch" /> : (az || routes.length > 0) && working.length > 0 && <p className="dim">{shown.length ? `${s_(shown.length, "route")}, ${s_(sum("stops"), "stop")}, ${s_(sum("packages"), "package")}` : `No ${az ? "routes" : "drivers"} are set for ${low(near(D))} yet.`}</p>}

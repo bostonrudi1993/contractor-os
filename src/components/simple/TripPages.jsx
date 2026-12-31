@@ -30,12 +30,12 @@ export default function tripPages(x) {
     return (
       <>
         {Top({ value: `${arrived} of ${list.length}`, label: "Trips arrived" })}
-        {Setup()}
         {busy && <Fleet title="Trips" kind={truckKind} words={["Not left", "On the way", "Arrived"]} items={list.map((t) => {
           const state = !t.run?.driverId ? -1 : t.run.arrived ? 2 : t.run.left ? 1 : 0;
           return { id: t.name, name: t.name, state, note: state < 0 ? "Needs a driver" : isLate(t.run) ? `${lateText(lateBy(t.run))} late` : ["Not left", "On the way", "Arrived"][state] };
         })} />}
         {Numbers(busy && { label: "Trips arrived", value: `${arrived} of ${list.length}`, part: arrived / list.length }, !locked("late") && month.all > 0 && { label: "Late trips", value: month.late, note: "In the last 30 days", onClick: () => go("late") })}
+        {Setup()}
         <div className={`two ${busy ? "dash" : ""}`}>
           <section className="stack">
             {locked("dispatch") ? <Locked what="Daily trips" id="dispatch" /> : routes.length > 0 && working.length > 0 && <p className="dim">{list.length ? `${s_(list.length, "trip")}, ${s_(miles, "mile")}, ${late} late` : `No trips run ${low(near(D))}.`}</p>}

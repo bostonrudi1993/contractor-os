@@ -245,7 +245,7 @@ export default function SimplePages(p) {
   const startsOn = settings.payWeekStart ?? DEFAULT_WEEK_START, payStart = weekStartOf(today, startsOn);
   const Top = (work) => {
     const start = weekStartOf(D, startsOn), days = moneyByDay(revenue, start, today), on = days.findIndex((d) => d.date === D);
-    const sum = days.reduce((n, d) => n + d.in, 0), money = !mustSetup && !locked("money");
+    const sum = days.reduce((n, d) => n + d.in, 0), money = !locked("money"); // also shown before anything is filled in, so the dashboard is always there
     return (
       <Hero tour="dash" big={money ? fromCents(Math.round(sum / 100) * 100) : !mustSetup && work ? work.value : null} sub={money ? `Money in ${start === weekStartOf(today, startsOn) ? "this week" : `${fmt(start)} to ${fmt(addDays(start, 6))}`}` : !mustSetup && work?.label}>
         {otr ? <div className="row"><h1>Today</h1><p>{fmt(today, { weekday: "long", month: "short", day: "numeric" })}</p></div> : dayBar()}
@@ -260,7 +260,7 @@ export default function SimplePages(p) {
     return { label: "Crew pay owed", value: fromCents(o.now + o.before), note: o.before > 0 ? `${fromCents(o.before)} is from last week` : "This pay week so far", onClick: () => go("payroll") };
   };
   // own = the tiles that only this type of business has
-  const Numbers = (...own) => !mustSetup && <Tiles tiles={[own[0], otr ? null : crewTile(), ...own.slice(1), attentionTile(attention().length)]} />;
+  const Numbers = (...own) => <Tiles tiles={[own[0], otr ? null : crewTile(), ...own.slice(1), attentionTile(attention().length)]} />;
   const Attention = () => {
     const list = attention();
     const rows = (some) => <ul className="li">{some.map((x) => <li key={x.label + x.text}><button onClick={() => go(...x.to)}><span className={`sx-ic ${x.tone}`}><Icon name="damage" /></span><span style={{ flex: 1 }}><strong>{x.label}</strong><span className={x.tone}>{x.text}</span></span></button></li>)}</ul>;
@@ -288,13 +288,13 @@ export default function SimplePages(p) {
     return (
       <>
         {Top({ value: `${finished.length} of ${out.length}`, label: "Trucks done" })}
-        {Setup()}
         {out.length > 0 && !locked("dispatch") && <Fleet title="On the road" kind={truckKind} words={["Not out", "Out", "Done"]} items={runs.map(({ t, rows, status, stops: n }) => {
           const state = status === "completed" ? 2 : status === "in_progress" || status === "issue" ? 1 : 0;
           return { id: t.id, name: t.name, state, note: !rows.length ? "No crew" : status === "issue" ? "Problem" : [["Not out", "Out", "Done"][state], n > 0 && state > 0 && `${n} ${n === 1 ? "stop" : "stops"}`].filter(Boolean).join(", ") };
         })} />}
         {Numbers(out.length > 0 && !locked("dispatch") && (all > 0 ? { label: "Stops finished", value: `${stops(finished)} of ${all}`, part: stops(finished) / all } : { label: "Trucks done", value: `${finished.length} of ${out.length}`, part: finished.length / out.length }),
           hasDamages && { label: "Open damages", value: claims > 0 ? $(claims) : openClaims.length, note: openClaims.length ? `${openClaims.length} not settled` : "All settled", onClick: () => go("damages") })}
+        {Setup()}
         <div className={`two ${out.length ? "dash" : ""}`}>
           <section className="stack">
             {locked("dispatch") ? <Locked what="Daily crews" id="dispatch" /> : trucks.length > 0 && working.length > 0 && <p className="dim">{out.length ? `${out.length} ${out.length === 1 ? "truck" : "trucks"}, ${on.size} ${on.size === 1 ? "person" : "people"}, ${out.reduce((s, r) => s + r.stops, 0)} stops` : `Nobody is on a truck ${daysUntil(D) === 0 ? "today" : daysUntil(D) === 1 ? "tomorrow" : "this day"} yet.`}</p>}
@@ -328,7 +328,7 @@ export default function SimplePages(p) {
   const openStep = (x) => (typeof x.open === "function" ? x.open() : setOpen(x.open));
   const Setup = () => showSetup && (
     <section className="card" aria-label="Set up Today">
-      <div><h2>{mustSetup ? "Fill in Today" : "Almost set up"}</h2><p className="dim">{mustSetup ? "Today is empty until you add a few things. Do these in order." : "Today is ready to use. These steps are still open."}</p></div>
+      <div><h2>{mustSetup ? "Fill in Today" : "Almost set up"}</h2><p className="dim">{mustSetup ? "The numbers above fill in as you add things. Do these in order." : "Today is ready to use. These steps are still open."}</p></div>
       <ol className="sx-steps">{setup.map((x, i) => (
         <li key={x.id} className={x.done ? "done" : x === nextStep ? "now" : ""}>
           <span className="n" aria-hidden="true">{x.done ? "✓" : i + 1}</span>
