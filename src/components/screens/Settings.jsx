@@ -1,7 +1,16 @@
+import { useState } from "react";
 import { SEGMENTS } from "../../config/segments.js";
 import { DAY_NAMES, DEFAULT_WEEK_START } from "../../paySheet.js";
 
-export default function Settings({seg, accent, S, settings, setSettings, segment, organization, currentTier, TIERS, onUpgrade}) {
+export default function Settings({seg, accent, S, settings, setSettings, segment, organization, currentTier, TIERS, onUpgrade, onManageBilling}) {
+  const [billingBusy, setBillingBusy] = useState(false);
+  const [billingError, setBillingError] = useState("");
+  const manageBilling = async () => {
+    setBillingBusy(true); setBillingError("");
+    try { await onManageBilling(); }
+    catch(e) { setBillingError(e.message || "Billing could not be opened. Please try again."); }
+    finally { setBillingBusy(false); }
+  };
   return (
     <div style={{flex:1,overflowY:"auto",padding:24,animation:"fadeUp 0.3s ease"}}>
       <div style={{maxWidth:600,margin:"0 auto"}}>
@@ -141,6 +150,13 @@ export default function Settings({seg, accent, S, settings, setSettings, segment
               )}
             </div>
             {onUpgrade&&(()=>{const tierOrder=Object.keys(TIERS);const nextTier=tierOrder[tierOrder.indexOf(currentTier)+1];return nextTier?<button className="hov" onClick={()=>onUpgrade(nextTier)} style={{...S.btn,marginTop:12,width:"100%"}}>Upgrade to {TIERS[nextTier].label} →</button>:null;})()}
+            {onManageBilling&&(
+              <div style={{marginTop:12}}>
+                <button onClick={manageBilling} disabled={billingBusy} style={{...S.ghost,color:"#ccc",width:"100%",padding:"12px 16px",fontSize:13}}>{billingBusy?"Opening billing...":"Manage billing →"}</button>
+                <div style={{fontSize:11,color:"#999",marginTop:6}}>Update your card, see invoices, or cancel your plan.</div>
+                {billingError&&<div role="alert" style={{fontSize:12,color:"#ef4444",marginTop:6}}>{billingError}</div>}
+              </div>
+            )}
           </div>
         )}
         <div style={{...S.card,marginBottom:16}}>
